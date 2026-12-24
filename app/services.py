@@ -271,6 +271,12 @@ class Service:
                 plan_data = dict(plan)
                 plan_data["version"] = int(plan_data["version"])
                 plan_data["schedule"] = json.loads(plan_data.pop("schedule_json") or "[]")
+            mastery_rows = conn.execute(
+                "SELECT m.topic, t.name, m.attempts, m.points_earned, m.points_possible "
+                "FROM mastery m JOIN topics t ON t.id = m.topic "
+                "WHERE m.course_id = ? ORDER BY t.position",
+                (course_id,),
+            ).fetchall()
             questions = [dict(r) for r in conn.execute(
                 "SELECT q.id, q.position, q.topic, q.prompt, q.expected_answer, q.rubric_json, "
                 "q.citations_json, q.position FROM questions q JOIN quizzes z ON z.id = q.quiz_id "
@@ -281,6 +287,7 @@ class Service:
                 q["citations"] = json.loads(q.pop("citations_json") or "[]")
             return {
                 "course": course, "documents": docs, "topics": topics,
+                "mastery": [dict(r) for r in mastery_rows],
                 "plan": plan_data, "questions": questions,
                 "probe": self.demo_bundle()["probe"] if self.demo_bundle() else None,
             }

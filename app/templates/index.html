@@ -1,86 +1,133 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Study Copilot</title>
+  <title>Study Copilot — Study Desk</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-  <header>
-    <h1>Study Copilot</h1>
-    <p class="tagline">Grounded answers, verified quizzes, adaptive plans</p>
+  <svg class="svg-defs" aria-hidden="true" focusable="false">
+    <symbol id="icon-orchestrator" viewBox="0 0 24 24">
+      <circle cx="5" cy="12" r="2.6"/><circle cx="19" cy="6" r="2.6"/><circle cx="19" cy="18" r="2.6"/>
+      <path d="M7.4 11 16.6 6.8M7.4 13l9.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    </symbol>
+    <symbol id="icon-retrieval" viewBox="0 0 24 24">
+      <circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="m15 15 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="icon-quiz" viewBox="0 0 24 24">
+      <rect x="4" y="3" width="16" height="18" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/>
+      <path d="M7.5 8.5h9M7.5 12.5h9M7.5 16.5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="icon-verifier" viewBox="0 0 24 24">
+      <path d="M12 2.5 20 5.7v6.1c0 4.7-3.2 8.3-8 9.7-4.8-1.4-8-5-8-9.7V5.7z" fill="none" stroke="currentColor" stroke-width="1.9"/>
+      <path d="m8.5 12.2 2.4 2.4 4.8-5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="icon-planner" viewBox="0 0 24 24">
+      <rect x="3" y="5" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/>
+      <path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+      <circle cx="8.5" cy="14.5" r="1.2"/><circle cx="12" cy="14.5" r="1.2"/><circle cx="15.5" cy="14.5" r="1.2"/>
+    </symbol>
+  </svg>
+
+  <header class="desk-header">
+    <div class="brand">
+      <h1>Study Copilot</h1>
+      <p class="tagline">Your late-night study desk, with a built-in fact-checker</p>
+    </div>
+    <div class="header-actions">
+      <div id="countdown" class="countdown" aria-live="polite">Loading exam countdown…</div>
+      <button id="theme-toggle" type="button" class="ghost-btn" aria-pressed="false">Dark mode</button>
+    </div>
   </header>
-  <main class="panels">
-    <section class="panel" id="sources-panel" aria-label="Course and sources">
-      <h2>Course &amp; Sources</h2>
-      <p id="course-title" class="course-title">Loading…</p>
-      <p id="exam-date" class="muted"></p>
-      <h3>Documents</h3>
-      <ul id="document-list"></ul>
-      <form id="upload-form">
-        <label for="upload-file">Upload PDF</label>
+
+  <main class="desk">
+    <section class="panel sources-panel" aria-label="Course and sources">
+      <div class="sticky-note">
+        <h2>Course &amp; Sources</h2>
+        <p id="course-title" class="course-title">Loading course…</p>
+        <p id="exam-date" class="muted"></p>
+      </div>
+      <h3>Lectures</h3>
+      <div id="document-list" class="doc-list"></div>
+
+      <form id="upload-form" class="desk-form">
+        <label for="upload-file">Drop in a PDF</label>
         <input id="upload-file" name="file" type="file" accept="application/pdf" required>
-        <button type="submit">Upload</button>
+        <button type="submit">Upload PDF</button>
       </form>
-      <form id="course-form">
-        <label for="course-title-input">New course</label>
+      <form id="course-form" class="desk-form">
+        <label for="course-title-input">Start a new course</label>
         <input id="course-title-input" type="text" placeholder="Course title" required>
-        <input id="exam-date-input" type="date">
-        <button type="submit">Create</button>
+        <input id="exam-date-input" type="date" aria-label="Exam date">
+        <button type="submit" class="secondary-btn">Create course</button>
       </form>
-      <button id="reset-btn" type="button" class="secondary">Reset demo</button>
+      <button id="reset-btn" type="button" class="ghost-btn full">Reset demo</button>
     </section>
 
-    <section class="panel" id="center-panel" aria-label="Study workspace">
+    <section class="panel work-panel" aria-label="Study workspace">
       <nav class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="ask" aria-selected="true">Ask</button>
         <button type="button" role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
         <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
-        <button type="button" role="tab" data-tab="probe" aria-selected="false">Verifier probe</button>
+        <button type="button" role="tab" data-tab="probe" aria-selected="false">Test the fact-checker</button>
       </nav>
 
       <div id="tab-ask" class="tab-content">
-        <form id="ask-form">
-          <label for="question-input">Ask a question about your sources</label>
-          <textarea id="question-input" rows="3" maxlength="500" required></textarea>
-          <button type="submit">Ask</button>
+        <p class="section-hint">Try an example question, or ask your own. Every answer must quote your notes.</p>
+        <div id="example-questions" class="examples" aria-label="Example questions"></div>
+        <form id="ask-form" class="desk-form">
+          <label for="question-input">Your question</label>
+          <textarea id="question-input" rows="3" maxlength="500" placeholder="Ask about your lectures…" required></textarea>
+          <button type="submit">Ask my notes</button>
         </form>
         <div id="ask-result" class="result" aria-live="polite"></div>
       </div>
 
       <div id="tab-quiz" class="tab-content hidden">
-        <form id="quiz-form">
-          <label for="quiz-count">Number of questions</label>
+        <form id="quiz-form" class="desk-form inline-form">
+          <label for="quiz-count">Questions</label>
           <input id="quiz-count" type="number" min="2" max="6" value="4">
           <label class="checkbox"><input id="quiz-weak" type="checkbox"> Focus weak topics</label>
           <button type="submit">Generate quiz</button>
         </form>
-        <div id="quiz-result" class="result" aria-live="polite"></div>
+        <div id="quiz-progress" class="progress-wrap hidden">
+          <div class="progress-label" id="quiz-progress-label"></div>
+          <div class="progress-track"><div id="quiz-progress-fill" class="progress-fill"></div></div>
+        </div>
+        <div id="quiz-area" class="result" aria-live="polite"></div>
       </div>
 
       <div id="tab-plan" class="tab-content hidden">
-        <button id="plan-btn" type="button">Rebuild plan</button>
-        <div id="plan-result" class="result" aria-live="polite"></div>
+        <div id="plan-why" class="result"></div>
+        <h3>Topic mastery</h3>
+        <div id="mastery-bars" class="mastery"></div>
+        <h3>Day-by-day timeline</h3>
+        <div id="plan-timeline" class="timeline"></div>
       </div>
 
       <div id="tab-probe" class="tab-content hidden">
-        <p class="muted">Honest integrity probe: a deliberately false claim citing a real sentence, run through the real verifier pipeline.</p>
-        <button id="probe-btn" type="button">Run verifier integrity probe</button>
+        <p class="section-hint">Send a deliberately false claim with a real quote through the verifier to see it catch the contradiction.</p>
+        <button id="probe-btn" type="button">Test the fact-checker</button>
         <div id="probe-result" class="result" aria-live="polite"></div>
       </div>
     </section>
 
-    <section class="panel" id="trace-panel" aria-label="Agent trace">
+    <section class="panel trace-panel" aria-label="Agent trace">
       <h2>Agent Trace</h2>
-      <div id="trace-status" class="muted">Idle</div>
-      <ol id="trace-list"></ol>
+      <div id="trace-status" class="muted">Waiting for a run…</div>
+      <ol id="trace-list" class="trace-list"></ol>
     </section>
   </main>
 
-  <dialog id="source-modal">
-    <h3 id="source-title">Source peek</h3>
-    <p id="source-body" class="quote"></p>
+  <dialog id="source-modal" class="source-modal">
+    <h3 id="source-title">Source passage</h3>
+    <p class="muted">Verbatim quote from your source</p>
+    <blockquote id="source-body" class="highlight-passage"></blockquote>
     <button id="close-modal" type="button">Close</button>
   </dialog>
   <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>

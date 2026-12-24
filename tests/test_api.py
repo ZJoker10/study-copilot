@@ -74,6 +74,7 @@ def test_state_and_workspace_isolation(tmp_path):
         "Lecture 1", "Lecture 2", "Lecture 3", "Lecture 4"
     ]
     assert state["plan"]["version"] == 1
+    assert isinstance(state["mastery"], list)
     cookie = r1.cookies.get("study_copilot_ws")
     assert cookie
     # A different client with no cookie gets its own workspace
