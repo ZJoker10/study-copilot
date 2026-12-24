@@ -3,140 +3,222 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Study Copilot — Study Desk</title>
+  <title>Study Copilot — STUDY_COPILOT.EXE</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700&family=Press+Start+2P&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
-  <svg class="svg-defs" aria-hidden="true" focusable="false">
-    <symbol id="icon-orchestrator" viewBox="0 0 24 24">
-      <circle cx="5" cy="12" r="2.6"/><circle cx="19" cy="6" r="2.6"/><circle cx="19" cy="18" r="2.6"/>
-      <path d="M7.4 11 16.6 6.8M7.4 13l9.2 4.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+  <svg class="svg-defs" aria-hidden="true" focusable="false" shape-rendering="crispEdges">
+    <symbol id="icon-orchestrator" viewBox="0 0 16 16">
+      <rect x="6" y="6" width="4" height="4"/>
+      <rect x="1" y="1" width="3" height="3"/><rect x="12" y="1" width="3" height="3"/>
+      <rect x="1" y="12" width="3" height="3"/><rect x="12" y="12" width="3" height="3"/>
+      <rect x="4" y="4" width="2" height="2"/><rect x="10" y="4" width="2" height="2"/>
+      <rect x="4" y="10" width="2" height="2"/><rect x="10" y="10" width="2" height="2"/>
     </symbol>
-    <symbol id="icon-retrieval" viewBox="0 0 24 24">
-      <circle cx="10.5" cy="10.5" r="6.2" fill="none" stroke="currentColor" stroke-width="2"/>
-      <path d="m15 15 5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+    <symbol id="icon-retrieval" viewBox="0 0 16 16">
+      <rect x="4" y="1" width="6" height="2"/><rect x="2" y="3" width="2" height="6"/>
+      <rect x="10" y="3" width="2" height="6"/><rect x="4" y="9" width="6" height="2"/>
+      <rect x="11" y="11" width="2" height="2"/><rect x="13" y="13" width="2" height="2"/>
     </symbol>
-    <symbol id="icon-quiz" viewBox="0 0 24 24">
-      <rect x="4" y="3" width="16" height="18" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/>
-      <path d="M7.5 8.5h9M7.5 12.5h9M7.5 16.5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    <symbol id="icon-quiz" viewBox="0 0 16 16">
+      <rect x="3" y="1" width="10" height="2"/><rect x="3" y="13" width="10" height="2"/>
+      <rect x="1" y="3" width="2" height="10"/><rect x="13" y="3" width="2" height="10"/>
+      <rect x="6" y="4" width="4" height="2"/><rect x="10" y="6" width="2" height="2"/>
+      <rect x="8" y="8" width="2" height="2"/><rect x="7" y="10" width="2" height="2"/>
+      <rect x="7" y="12" width="2" height="1"/>
     </symbol>
-    <symbol id="icon-verifier" viewBox="0 0 24 24">
-      <path d="M12 2.5 20 5.7v6.1c0 4.7-3.2 8.3-8 9.7-4.8-1.4-8-5-8-9.7V5.7z" fill="none" stroke="currentColor" stroke-width="1.9"/>
-      <path d="m8.5 12.2 2.4 2.4 4.8-5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <symbol id="icon-verifier" viewBox="0 0 16 16">
+      <rect x="5" y="1" width="6" height="2"/><rect x="3" y="3" width="2" height="7"/>
+      <rect x="11" y="3" width="2" height="7"/><rect x="5" y="10" width="2" height="2"/>
+      <rect x="9" y="10" width="2" height="2"/><rect x="7" y="12" width="2" height="2"/>
+      <rect x="5" y="7" width="2" height="2"/><rect x="7" y="9" width="2" height="2"/>
+      <rect x="9" y="7" width="2" height="2"/><rect x="11" y="5" width="2" height="2"/>
     </symbol>
-    <symbol id="icon-planner" viewBox="0 0 24 24">
-      <rect x="3" y="5" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/>
-      <path d="M3 10h18M8 3v4M16 3v4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
-      <circle cx="8.5" cy="14.5" r="1.2"/><circle cx="12" cy="14.5" r="1.2"/><circle cx="15.5" cy="14.5" r="1.2"/>
+    <symbol id="icon-planner" viewBox="0 0 16 16">
+      <rect x="2" y="3" width="12" height="2"/><rect x="2" y="13" width="12" height="2"/>
+      <rect x="1" y="5" width="2" height="8"/><rect x="13" y="5" width="2" height="8"/>
+      <rect x="4" y="1" width="2" height="3"/><rect x="10" y="1" width="2" height="3"/>
+      <rect x="2" y="6" width="12" height="2"/>
+      <rect x="4" y="9" width="2" height="2"/><rect x="8" y="9" width="2" height="2"/><rect x="12" y="9" width="2" height="2"/>
+      <rect x="4" y="12" width="2" height="1"/><rect x="8" y="12" width="2" height="1"/>
+    </symbol>
+    <symbol id="icon-file" viewBox="0 0 16 16">
+      <rect x="3" y="1" width="8" height="2"/><rect x="11" y="3" width="2" height="2"/>
+      <rect x="3" y="3" width="2" height="12"/><rect x="5" y="13" width="8" height="2"/>
+      <rect x="13" y="5" width="2" height="10"/>
+      <rect x="6" y="6" width="5" height="1"/><rect x="6" y="9" width="5" height="1"/><rect x="6" y="12" width="3" height="1"/>
+    </symbol>
+    <symbol id="icon-warn" viewBox="0 0 16 16">
+      <rect x="7" y="1" width="2" height="3"/><rect x="5" y="4" width="2" height="2"/><rect x="9" y="4" width="2" height="2"/>
+      <rect x="3" y="6" width="2" height="2"/><rect x="11" y="6" width="2" height="2"/>
+      <rect x="1" y="8" width="2" height="2"/><rect x="13" y="8" width="2" height="2"/>
+      <rect x="1" y="10" width="14" height="4"/>
+      <rect x="7" y="6" width="2" height="4"/><rect x="7" y="11" width="2" height="2"/>
+    </symbol>
+    <symbol id="icon-scan" viewBox="0 0 16 16">
+      <rect x="4" y="1" width="6" height="2"/><rect x="2" y="3" width="2" height="6"/>
+      <rect x="10" y="3" width="2" height="6"/><rect x="4" y="9" width="6" height="2"/>
+      <rect x="7" y="5" width="2" height="2"/>
+      <rect x="11" y="11" width="2" height="2"/><rect x="13" y="13" width="2" height="2"/>
     </symbol>
   </svg>
 
   <header class="desk-header">
     <div class="brand">
-      <h1>Study Copilot</h1>
-      <p class="tagline">Your late-night study desk, with a built-in fact-checker</p>
+      <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 16 16" shape-rendering="crispEdges"><use href="#icon-orchestrator"/></svg></span>
+      <div>
+        <h1>STUDY_COPILOT.EXE</h1>
+        <p class="tagline">Study Copilot — your late-night study desk, with a built-in fact-checker</p>
+      </div>
     </div>
     <div class="header-actions">
-      <div id="countdown" class="countdown" aria-live="polite">Loading exam countdown…</div>
+      <div id="countdown" class="countdown sticker" aria-live="polite">Loading exam countdown…</div>
       <button id="theme-toggle" type="button" class="ghost-btn" aria-pressed="false">Dark mode</button>
     </div>
   </header>
 
   <main class="desk">
-    <section class="panel sources-panel" aria-label="Course and sources">
-      <div class="sticky-note">
-        <h2>Course &amp; Sources</h2>
-        <label for="course-select" class="sr-only">Active course</label>
-        <select id="course-select" class="course-select" aria-label="Active course"></select>
-        <p id="course-title" class="course-title">Loading course…</p>
-        <p id="exam-date" class="muted"></p>
+    <section class="panel window sources-panel" aria-label="Course and sources">
+      <div class="win-title win-title-cyan">
+        <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-file"/></svg>
+        <span>SOURCES.EXE</span>
+        <span class="win-controls" aria-hidden="true"><i></i><i></i><i></i></span>
       </div>
-      <h3>Lectures</h3>
-      <div id="document-list" class="doc-list"></div>
-
-      <form id="upload-form" class="desk-form">
-        <label for="upload-file">Add a PDF to this course</label>
-        <input id="upload-file" name="file" type="file" accept="application/pdf" required>
-        <button type="submit">Upload PDF</button>
-        <p class="muted">Uploading while the demo is active starts your own course and leaves the demo untouched.</p>
-      </form>
-      <form id="course-form" class="desk-form">
-        <label for="course-title-input">Start a new course</label>
-        <input id="course-title-input" type="text" placeholder="Course title" required>
-        <input id="exam-date-input" type="date" aria-label="Exam date">
-        <button type="submit" class="secondary-btn">Create course</button>
-      </form>
-      <button id="reset-btn" type="button" class="ghost-btn full">Reset demo</button>
-    </section>
-
-    <section class="panel work-panel" aria-label="Study workspace">
-      <div id="needs-upload" class="needs-upload hidden" role="status">
-        <strong>Upload a PDF to start this course.</strong>
-        <p>This course has no material yet. Add a PDF in the left panel (or switch to the demo course) to unlock Ask, Quiz and Plan.</p>
-      </div>
-      <nav class="tabs" role="tablist">
-        <button type="button" role="tab" data-tab="ask" aria-selected="true">Ask</button>
-        <button type="button" role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
-        <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
-        <button type="button" role="tab" data-tab="probe" aria-selected="false">Test the fact-checker</button>
-      </nav>
-
-      <div id="tab-ask" class="tab-content">
-        <p class="section-hint">Try an example question, or ask your own. Every answer must quote your notes.</p>
-        <div id="example-questions" class="examples" aria-label="Example questions"></div>
-        <form id="ask-form" class="desk-form">
-          <label for="question-input">Your question</label>
-          <textarea id="question-input" rows="3" maxlength="500" placeholder="Ask about your lectures…" required></textarea>
-          <button id="ask-btn" type="submit">Ask my notes</button>
-        </form>
-        <div id="ask-result" class="result" aria-live="polite"></div>
-      </div>
-
-      <div id="tab-quiz" class="tab-content hidden">
-        <form id="quiz-form" class="desk-form inline-form">
-          <label for="quiz-count">Questions</label>
-          <input id="quiz-count" type="number" min="2" max="6" value="4">
-          <label class="checkbox"><input id="quiz-weak" type="checkbox"> Focus weak topics</label>
-          <button id="quiz-btn" type="submit">Generate quiz</button>
-        </form>
-        <div id="quiz-progress" class="progress-wrap hidden">
-          <div class="progress-label" id="quiz-progress-label"></div>
-          <div class="progress-track"><div id="quiz-progress-fill" class="progress-fill"></div></div>
+      <div class="win-body">
+        <div class="source-head">
+          <label for="course-select" class="sr-only">Active course</label>
+          <select id="course-select" class="course-select" aria-label="Active course"></select>
+          <p id="course-title" class="course-title">Loading course…</p>
+          <p id="exam-date" class="muted"></p>
         </div>
-        <div id="quiz-area" class="result" aria-live="polite"></div>
-      </div>
+        <h3>Lectures</h3>
+        <div id="document-list" class="doc-list"></div>
 
-      <div id="tab-plan" class="tab-content hidden">
-        <div id="plan-why" class="result"></div>
-        <h3>Topic mastery</h3>
-        <div id="mastery-bars" class="mastery"></div>
-        <h3>Day-by-day timeline</h3>
-        <div id="plan-timeline" class="timeline"></div>
-      </div>
-
-      <div id="tab-probe" class="tab-content hidden">
-        <p class="section-hint">Send a deliberately false claim with a real quote through the verifier to see it catch the contradiction.</p>
-        <p id="probe-hint" class="muted"></p>
-        <button id="probe-btn" type="button">Test the fact-checker</button>
-        <div id="probe-result" class="result" aria-live="polite"></div>
+        <form id="upload-form" class="desk-form">
+          <label for="upload-file">Add a PDF to this course</label>
+          <input id="upload-file" name="file" type="file" accept="application/pdf" required>
+          <button type="submit">Upload PDF</button>
+          <p class="muted">Uploading while the demo is active starts your own course and leaves the demo untouched.</p>
+        </form>
+        <div id="upload-loading" class="retro-loading hidden" role="status" aria-live="polite">
+          <span class="loading-label">UPLOADING…</span>
+          <div class="loading-track"><div class="loading-fill"></div></div>
+        </div>
+        <form id="course-form" class="desk-form">
+          <label for="course-title-input">Start a new course</label>
+          <input id="course-title-input" type="text" placeholder="Course title" required>
+          <input id="exam-date-input" type="date" aria-label="Exam date">
+          <button type="submit" class="secondary-btn">Create course</button>
+        </form>
+        <button id="reset-btn" type="button" class="ghost-btn full">Reset demo</button>
       </div>
     </section>
 
-    <section class="panel trace-panel" aria-label="Agent trace">
-      <h2>Agent Trace</h2>
-      <div id="trace-status" class="muted">Waiting for a run…</div>
-      <ol id="trace-list" class="trace-list"></ol>
+    <section class="panel window work-panel" aria-label="Study workspace">
+      <div class="win-title win-title-pink">
+        <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-orchestrator"/></svg>
+        <span>WORKSPACE.EXE</span>
+        <span class="win-controls" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+      <div class="win-body">
+        <div id="needs-upload" class="needs-upload hidden" role="status">
+          <strong>Upload a PDF to start this course.</strong>
+          <p>This course has no material yet. Add a PDF in the left panel (or switch to the demo course) to unlock Ask, Quiz and Plan.</p>
+        </div>
+        <nav class="tabs" role="tablist">
+          <button type="button" role="tab" data-tab="ask" aria-selected="true">Ask</button>
+          <button type="button" role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
+          <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
+          <button type="button" role="tab" data-tab="probe" aria-selected="false">Test the fact-checker</button>
+        </nav>
+
+        <div id="tab-ask" class="tab-content">
+          <p class="section-hint">Try an example question, or ask your own. Every answer must quote your notes.</p>
+          <div id="example-questions" class="examples" aria-label="Example questions"></div>
+          <form id="ask-form" class="desk-form">
+            <label for="question-input">Your question</label>
+            <textarea id="question-input" rows="3" maxlength="500" placeholder="Ask about your lectures…" required></textarea>
+            <button id="ask-btn" type="submit">Ask my notes</button>
+          </form>
+          <div id="ask-loading" class="retro-loading hidden" role="status" aria-live="polite">
+            <span class="loading-label">ASKING NOTES…</span>
+            <div class="loading-track"><div class="loading-fill"></div></div>
+          </div>
+          <div id="ask-result" class="result chat-window" aria-live="polite"></div>
+        </div>
+
+        <div id="tab-quiz" class="tab-content hidden">
+          <form id="quiz-form" class="desk-form inline-form">
+            <label for="quiz-count">Questions</label>
+            <input id="quiz-count" type="number" min="2" max="6" value="4">
+            <label class="checkbox"><input id="quiz-weak" type="checkbox"> Focus weak topics</label>
+            <button id="quiz-btn" type="submit">Generate quiz</button>
+          </form>
+          <div id="quiz-loading" class="retro-loading hidden" role="status" aria-live="polite">
+            <span class="loading-label">BUILDING QUIZ…</span>
+            <div class="loading-track"><div class="loading-fill"></div></div>
+          </div>
+          <div id="quiz-progress" class="progress-wrap hidden">
+            <div class="progress-label" id="quiz-progress-label"></div>
+            <div class="progress-track"><div id="quiz-progress-fill" class="progress-fill"></div></div>
+          </div>
+          <div id="quiz-area" class="result" aria-live="polite"></div>
+        </div>
+
+        <div id="tab-plan" class="tab-content hidden">
+          <div id="plan-why" class="result"></div>
+          <h3>Topic mastery</h3>
+          <div id="mastery-bars" class="mastery"></div>
+          <h3>Day-by-day timeline</h3>
+          <div id="plan-timeline" class="timeline"></div>
+        </div>
+
+        <div id="tab-probe" class="tab-content hidden">
+          <div class="system-scan-window">
+            <div class="scan-title">
+              <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-scan"/></svg>
+              <span>SYSTEM_SCAN.EXE</span>
+            </div>
+            <p class="section-hint">Send a deliberately false claim with a real quote through the verifier to see it catch the contradiction.</p>
+            <p id="probe-hint" class="muted"></p>
+            <button id="probe-btn" type="button">Test the fact-checker</button>
+            <div id="probe-loading" class="retro-loading hidden" role="status" aria-live="polite">
+              <span class="loading-label">SCANNING…</span>
+              <div class="loading-track"><div class="loading-fill"></div></div>
+            </div>
+            <div id="probe-result" class="result" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel window trace-panel" aria-label="Agent trace">
+      <div class="win-title win-title-cyan">
+        <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-planner"/></svg>
+        <span>AGENT_TRACE.EXE</span>
+        <span class="win-controls" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+      <div class="win-body">
+        <div id="trace-status" class="muted trace-status">Waiting for a run…</div>
+        <ol id="trace-list" class="trace-list"></ol>
+      </div>
     </section>
   </main>
 
-  <dialog id="source-modal" class="source-modal">
-    <h3 id="source-title">Source passage</h3>
-    <p class="muted">Verbatim quote from your source</p>
-    <blockquote id="source-body" class="highlight-passage"></blockquote>
-    <button id="close-modal" type="button">Close</button>
+  <dialog id="source-modal" class="source-modal window">
+    <div class="win-title win-title-pink">
+      <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-file"/></svg>
+      <span>SOURCE_PEEK.EXE</span>
+    </div>
+    <div class="modal-body">
+      <h3 id="source-title">Source passage</h3>
+      <p class="muted">Verbatim quote from your source</p>
+      <blockquote id="source-body" class="highlight-passage"></blockquote>
+      <button id="close-modal" type="button">Close</button>
+    </div>
   </dialog>
   <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
   <script src="/static/app.js"></script>

@@ -10,8 +10,11 @@ def test_index_and_assets():
     index = client.get("/")
     assert index.status_code == 200
     assert "Study Copilot" in index.text
+    assert "STUDY_COPILOT.EXE" in index.text
     assert "Test the fact-checker" in index.text
-    assert "Bricolage+Grotesque" in index.text
+    assert "SYSTEM_SCAN.EXE" in index.text
+    assert "Press+Start+2P" in index.text
+    assert "Space+Mono" in index.text
     assert "Nunito+Sans" in index.text
     assert "countdown" in index.text
     assert 'id="course-select"' in index.text
@@ -23,7 +26,7 @@ def test_index_and_assets():
     js = client.get("/static/app.js").text
     assert "innerHTML" not in js
     css = client.get("/static/app.css").text
-    for color in ("#F1F4FF", "#FFFFFF", "#1D2140", "#4B45D6", "#FFE45C", "#16875A", "#D63D4A"):
+    for color in ("#E2E8F0", "#FFFFFF", "#1D2140", "#FF47A3", "#00D4FF", "#16875A", "#C4342D"):
         assert color in css
     assert 'data-theme="dark"' in css or '[data-theme="dark"]' in css
     assert "prefers-reduced-motion" in css
