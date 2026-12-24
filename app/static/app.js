@@ -21,6 +21,7 @@ const AGENT_COLORS = {
 let pollTimer = null;
 let docLabels = {};
 let quizState = null;
+let previewTimer = null;
 
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 function el(tag, text, cls) {
@@ -57,6 +58,13 @@ async function api(path, options = {}) {
   }
   return data;
 }
+function setMobileView(view) {
+  const desk = document.querySelector(".desk");
+  if (desk) desk.setAttribute("data-view", view);
+  document.querySelectorAll(".mobile-tabs button").forEach((b) => {
+    b.setAttribute("aria-selected", b.dataset.view === view ? "true" : "false");
+  });
+}
 function setDocLabels(docs) {
   docLabels = {};
   for (const d of docs) {
@@ -67,17 +75,132 @@ function setDocLabels(docs) {
 function citationText(c) {
   return `${docLabels[c.doc_id] || c.doc_id}, p. ${c.page}`;
 }
-function citationButton(c) {
-  const b = el("button", citationText(c), "cite");
+function hidePreview() {
+  if (previewTimer) { clearTimeout(previewTimer); previewTimer = null; }
+  const prev = $("cite-preview");
+  prev.classList.add("hidden");
+  prev.textContent = "";
+}
+function showPreview(btn, c) {
+  const prev = $("cite-preview");
+  clear(prev);
+  prev.appendChild(el("strong", citationText(c)));
+  prev.appendChild(el("span", `“${c.quote}”`, "cite-preview-quote"));
+  prev.classList.remove("hidden");
+  const r = btn.getBoundingClientRect();
+  const box = prev.getBoundingClientRect();
+  let top = r.top - box.height - 8;
+  if (top < 8) top = Math.min(window.innerHeight - box.height - 8, r.bottom + 8);
+  const left = Math.max(8, Math.min(window.innerWidth - box.width - 8, r.left));
+  prev.style.top = `${top}px`;
+  prev.style.left = `${left}px`;
+}
+function normalizeForMatch(text) {
+  let out = "";
+  const map = [];
+  let prevSpace = false;
+  for (let i = 0; i < text.length; i++) {
+    const raw = text[i].normalize("NFKC")
+      .replace(/[\u2018\u2019\u201B]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\u2013\u2014]/g, "--")
+      .toLowerCase();
+    for (const ch of raw) {
+      if (/\s/.test(ch)) {
+        if (prevSpace) continue;
+        prevSpace = true;
+        out += " ";
+        map.push(i);
+      } else {
+        prevSpace = false;
+        out += ch;
+        map.push(i);
+      }
+    }
+  }
+  return { out, map };
+}
+function renderPageWithHighlight(box, pageText, quote) {
+  clear(box);
+  if (quote) {
+    const callout = el("div", undefined, "highlight-passage");
+    callout.appendChild(el("span", "Checked quote: ", "highlight-label"));
+    callout.appendChild(document.createTextNode(quote));
+    box.appendChild(callout);
+  }
+  const body = el("div", undefined, "page-text");
+  let marked = false;
+  if (quote) {
+    const hay = normalizeForMatch(pageText);
+    const needle = normalizeForMatch(quote).out;
+    const at = needle ? hay.out.indexOf(needle) : -1;
+    if (at >= 0) {
+      const start = hay.map[at];
+      const end = hay.map[at + needle.length - 1] + 1;
+      if (start > 0) body.appendChild(document.createTextNode(pageText.slice(0, start)));
+      const mark = el("mark", pageText.slice(start, end), "quote-highlight");
+      body.appendChild(mark);
+      if (end < pageText.length) body.appendChild(document.createTextNode(pageText.slice(end)));
+      marked = true;
+    }
+  }
+  if (!marked) body.appendChild(document.createTextNode(pageText));
+  box.appendChild(body);
+  const mark = body.querySelector("mark.quote-highlight");
+  if (mark && mark.scrollIntoView) mark.scrollIntoView({ block: "center" });
+}
+async function openSourcePage(docId, page, quote) {
+  const modal = $("source-modal");
+  const label = quote ? `${docLabels[docId] || docId}, p. ${page}` : `Page ${page}`;
+  $("source-title").textContent = quote ? label : `${docLabels[docId] || docId}, p. ${page}`;
+  $("source-subtitle").textContent = quote
+    ? "Verbatim quote highlighted in the source page."
+    : "Source page from your course notes.";
+  const body = $("source-body");
+  clear(body);
+  body.appendChild(el("p", "Loading source page…", "muted"));
+  if (!modal.open) modal.showModal();
+  try {
+    const res = await api(`/api/sources/${encodeURIComponent(docId)}/pages/${Number(page)}`);
+    $("source-title").textContent = `${res.label}, p. ${res.page} of ${res.page_count}`;
+    renderPageWithHighlight(body, res.text, quote || "");
+  } catch (_) {
+    clear(body);
+    if (quote) {
+      const fallback = el("div", undefined, "highlight-passage");
+      fallback.appendChild(document.createTextNode(quote));
+      body.appendChild(fallback);
+    } else {
+      body.appendChild(el("p", "Could not load this page.", "muted"));
+    }
+  }
+}
+function citationButton(c, number) {
+  const prefix = number ? `[${number}] ` : "";
+  const b = el("button", `${prefix}${citationText(c)}`, "cite");
   b.type = "button";
+  b.setAttribute("aria-label", `${prefix}${citationText(c)}: preview quote`);
+  let hovered = false;
+  b.addEventListener("mouseenter", () => { hovered = true; showPreview(b, c); });
+  b.addEventListener("mouseleave", () => { hovered = false; hidePreview(); });
+  b.addEventListener("focus", () => showPreview(b, c));
+  b.addEventListener("blur", () => { if (!hovered) hidePreview(); });
+  b.addEventListener("pointerdown", (ev) => {
+    if (ev.pointerType !== "mouse") showPreview(b, c);
+    else showPreview(b, c);
+  });
   b.addEventListener("click", () => {
+    hidePreview();
     document.querySelectorAll(".cite.selected").forEach((n) => n.classList.remove("selected"));
     b.classList.add("selected");
-    $("source-title").textContent = citationText(c);
-    $("source-body").textContent = c.quote;
-    $("source-modal").showModal();
+    openSourcePage(c.doc_id, c.page, c.quote);
   });
   return b;
+}
+function citationRow(citations) {
+  const row = el("div", undefined, "cite-row");
+  (citations || []).forEach((c, i) => row.appendChild(citationButton(c, i + 1)));
+  return row;
 }
 function countdownText(examDate) {
   if (!examDate) return "Exam date not set";
@@ -101,26 +224,55 @@ function renderCourses(state) {
   }
   select.value = String(state.active_course_id || (state.course && state.course.id) || "");
 }
+function renderSummary(summary) {
+  const box = $("course-summary");
+  clear(box);
+  if (!summary || !summary.text) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  const head = el("div", undefined, "summary-head");
+  head.appendChild(el("strong", "Course summary"));
+  head.appendChild(el("span", "Checked against your sources", "summary-badge"));
+  box.appendChild(head);
+  box.appendChild(el("p", summary.text));
+  box.appendChild(citationRow(summary.citations || []));
+}
 function renderExamples(examples) {
   const box = $("example-questions");
   clear(box);
-  const items = Array.isArray(examples) ? examples : [];
+  const items = Array.isArray(examples) ? examples.slice(0, 3) : [];
   box.classList.toggle("hidden", !items.length);
   for (const q of items) {
     const b = el("button", q, "example-chip");
     b.type = "button";
-    b.addEventListener("click", () => { $("question-input").value = q; });
+    b.addEventListener("click", () => {
+      const input = $("question-input");
+      input.value = q;
+      input.focus();
+    });
     box.appendChild(b);
   }
 }
+function setTraceExpanded(expanded) {
+  $("trace-panel").classList.toggle("hidden", !expanded);
+  const btn = $("trace-toggle");
+  btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+  btn.textContent = expanded ? "Hide full timeline" : "Show full timeline";
+}
 function clearTrace() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
-  $("trace-status").textContent = "Waiting for a run…";
+  const status = $("trace-status");
+  status.textContent = "Waiting for a run…";
+  status.classList.remove("is-running", "is-done", "is-failed");
   clear($("trace-list"));
+  setTraceExpanded(false);
 }
 function renderState(state) {
   setDocLabels(state.documents || []);
   renderCourses(state);
+  renderSummary(state.summary);
   renderExamples(state.examples || []);
   $("course-title").textContent = state.course.title;
   $("exam-date").textContent = state.course.exam_date ? `Exam: ${state.course.exam_date}` : "No exam date set";
@@ -131,7 +283,9 @@ function renderState(state) {
   $("quiz-btn").disabled = needsUpload;
   const probeAvailable = Boolean(state.probe);
   $("probe-btn").disabled = !probeAvailable;
+  $("chat-probe-shortcut").disabled = !probeAvailable;
   $("probe-hint").textContent = probeAvailable ? "" : "Switch to the demo course to run the fact-checker probe.";
+  $("chat-probe-shortcut").title = probeAvailable ? "" : "Switch to the demo course to run the fact-checker probe.";
 
   const list = $("document-list");
   clear(list);
@@ -163,9 +317,9 @@ function renderPlan(plan, mastery) {
     return;
   }
   why.appendChild(el("h3", `Plan v${plan.version} — ${plan.summary}`));
-  why.appendChild(el("p", plan.reason_text || "Initial plan generated from your course topics.", "card"));
+  why.appendChild(el("p", plan.reason_text || "Initial plan generated from your course topics.", "plan-reason"));
   if (plan.changes && plan.changes.length) {
-    const ul = el("ul");
+    const ul = el("ul", undefined, "plan-changes");
     for (const c of plan.changes) {
       let line;
       if (c.topic) {
@@ -217,20 +371,37 @@ function renderPlan(plan, mastery) {
   }
 }
 function renderTrace(run) {
-  $("trace-status").textContent = `Run ${run.id}: ${run.status}`;
+  const status = $("trace-status");
+  const events = run.events || [];
+  const rejected = events.filter((e) => e.status === "rejected").length;
+  status.classList.remove("is-running", "is-done", "is-failed");
+  if (run.status === "running") {
+    const last = events[events.length - 1];
+    status.classList.add("is-running");
+    status.textContent = last
+      ? `Checking… ${last.from_agent ? `${last.from_agent} → ` : ""}${last.agent} · ${last.action}`
+      : "Checking… starting the agent run";
+  } else if (run.status === "done" || run.status === "succeeded") {
+    status.classList.add("is-done");
+    status.textContent = `Checked · ${events.length} step${events.length === 1 ? "" : "s"}` +
+      (rejected ? ` · ${rejected} rejected and repaired` : " · all checks passed");
+  } else {
+    status.classList.add("is-failed");
+    status.textContent = `Run ${run.status}`;
+  }
   const list = $("trace-list");
   clear(list);
-  for (const e of run.events || []) {
+  for (const e of events) {
     const li = el("li", undefined, "trace-item");
     li.style.setProperty("--agent-color", AGENT_COLORS[e.agent] || "var(--cyan)");
     const agentSlug = String(e.agent || "").toLowerCase();
     if (["orchestrator", "retrieval", "quiz", "verifier", "planner"].includes(agentSlug)) {
       li.classList.add(`agent-${agentSlug}`);
     }
-    const rejected = e.status === "rejected";
+    const wasRejected = e.status === "rejected";
     const repair = typeof e.action === "string" && e.action.includes("repair");
-    const verified = !rejected && e.agent === "Verifier" && (e.status === "ok" || e.status === "supported");
-    if (rejected) li.classList.add("is-rejected");
+    const verified = !wasRejected && e.agent === "Verifier" && (e.status === "ok" || e.status === "supported");
+    if (wasRejected) li.classList.add("is-rejected");
     if (repair) li.classList.add("is-repair");
     if (verified) li.classList.add("is-verified");
     const win = el("div", undefined, "trace-window");
@@ -239,10 +410,10 @@ function renderTrace(run) {
     head.appendChild(el("span", `${e.from_agent ? e.from_agent + " → " : ""}${e.agent}`));
     head.appendChild(el("span", e.action, "trace-route"));
     const body = el("div", undefined, "trace-win-body");
-    if (rejected) {
+    if (wasRejected) {
       const warn = el("div", undefined, "warning-banner");
       warn.appendChild(icon("Warn"));
-      warn.appendChild(el("span", "WARNING: VERIFIER REJECTED"));
+      warn.appendChild(el("span", "VERIFIER REJECTED"));
       body.appendChild(warn);
     }
     if (verified) {
@@ -254,12 +425,12 @@ function renderTrace(run) {
     const meta = el("div", undefined, "trace-meta");
     meta.appendChild(el("span", e.status, `status-pill status-${e.status}`));
     if (repair) meta.appendChild(el("span", "REPAIR", "repair-badge"));
-    if (e.latency_ms !== null) meta.appendChild(el("span", `${Math.round(e.latency_ms)} ms`, "muted"));
+    if (e.latency_ms !== null && e.latency_ms !== undefined) meta.appendChild(el("span", `${Math.round(e.latency_ms)} ms`, "muted"));
     body.appendChild(meta);
     if (e.summary) body.appendChild(el("div", e.summary, "trace-summary"));
     if (e.details) {
       const d = el("details");
-      d.appendChild(el("summary", "details"));
+      d.appendChild(el("summary", "Technical details"));
       d.appendChild(el("pre", JSON.stringify(e.details, null, 2)));
       body.appendChild(d);
     }
@@ -282,6 +453,12 @@ function startPolling(runId) {
   pollTimer = setInterval(tick, 450);
 }
 function track(runId) { if (runId) startPolling(runId); }
+async function loadLatestRun() {
+  try {
+    const data = await api("/api/runs/latest");
+    if (data.run) renderTrace(data.run);
+  } catch (_) {}
+}
 function stamp(kind, text) {
   const s = el("span", undefined, `stamp ${kind} land`);
   s.appendChild(icon(kind === "verified" ? "Verifier" : "Warn"));
@@ -297,21 +474,55 @@ function loadingBar(label) {
   box.appendChild(track);
   return box;
 }
+function pageToReadButton(page) {
+  const label = `${docLabels[page.doc_id] || page.doc_id}, p. ${page.page}`;
+  const b = el("button", `Read ${label}`, "page-link");
+  b.type = "button";
+  b.addEventListener("click", () => openSourcePage(page.doc_id, page.page, null));
+  return b;
+}
 function showAnswer(res, question) {
   const box = $("ask-result");
   clear(box);
   if (question) box.appendChild(el("div", question, "chat-msg chat-question"));
   const card = el("div", undefined, "card answer-card chat-msg chat-answer");
-  if (res.withheld) {
-    card.appendChild(stamp("rejected", "WITHHELD"));
-    card.appendChild(el("p", `The Verifier rejected the answer: ${(res.issues || []).join("; ")}`));
+  if (res.withheld || !res.answerable) {
+    card.classList.add("answer-withheld");
+    card.appendChild(stamp("rejected", "NOT VERIFIED"));
+    card.appendChild(el("h3", "I couldn't confirm this from your notes"));
+    card.appendChild(el("p", "I did not show an unverified answer. Check the pages below or rephrase your question so it matches wording in your PDF."));
+    if (res.reason === "no_matching_notes") {
+      card.appendChild(el("p", "No passage in your notes matched this question closely enough.", "muted"));
+    }
+    const pages = res.pages_to_read || [];
+    if (pages.length) {
+      card.appendChild(el("h4", "Pages to read"));
+      const list = el("div", undefined, "page-links");
+      for (const p of pages) list.appendChild(pageToReadButton(p));
+      card.appendChild(list);
+    }
+    card.appendChild(el("h4", "How to rephrase"));
+    const tips = el("ul", undefined, "rephrase-tips");
+    tips.appendChild(el("li", "Use a key term that appears in your notes."));
+    tips.appendChild(el("li", "Ask about one specific lecture, definition, or formula."));
+    tips.appendChild(el("li", "Shorten the question and remove extra context."));
+    card.appendChild(tips);
+    if (res.issues && res.issues.length) {
+      card.appendChild(el("p", `Fact-checker notes: ${res.issues.join("; ")}`, "muted"));
+    }
   } else {
     card.appendChild(stamp("verified", "VERIFIED"));
     card.appendChild(el("p", res.answer || "I cannot find the answer in the provided sources."));
-    for (const c of res.citations || []) card.appendChild(citationButton(c));
-    if (!res.citations || !res.citations.length) card.appendChild(el("p", "No citations.", "muted"));
+    if (res.citations && res.citations.length) {
+      card.appendChild(el("h4", "Citations"));
+      card.appendChild(citationRow(res.citations));
+    } else {
+      card.appendChild(el("p", "No citations.", "muted"));
+    }
   }
   box.appendChild(card);
+  const scroll = $("chat-scroll");
+  if (scroll) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 function setProgress(index, total) {
   $("quiz-progress").classList.remove("hidden");
@@ -332,9 +543,9 @@ function renderQuizCard() {
     const done = el("div", undefined, "card quiz-window");
     const doneTitle = el("div", undefined, "quiz-title");
     doneTitle.appendChild(icon("Quiz"));
-    doneTitle.appendChild(el("span", "QUIZ_COMPLETE.EXE"));
+    doneTitle.appendChild(el("span", "Quiz complete"));
     done.appendChild(doneTitle);
-    done.appendChild(el("p", "Quiz complete. Review the plan tab to see what moved."));
+    done.appendChild(el("p", "Quiz complete. Check the study plan to see how the minute allocations moved."));
     area.appendChild(done);
     return;
   }
@@ -343,26 +554,34 @@ function renderQuizCard() {
   const card = el("div", undefined, "card quiz-window");
   const title = el("div", undefined, "quiz-title");
   title.appendChild(icon("Quiz"));
-  title.appendChild(el("span", `QUESTION_${String(index + 1).padStart(2, "0")}.EXE`));
+  title.appendChild(el("span", `Question ${index + 1} of ${questions.length}`));
   card.appendChild(title);
   card.appendChild(el("h3", q.topic || "Question"));
-  card.appendChild(el("p", q.prompt));
-  for (const c of q.citations || []) card.appendChild(citationButton(c));
-  const form = el("form");
-  const input = el("textarea");
-  input.rows = 3;
-  input.placeholder = "Write your answer…";
+  card.appendChild(el("p", q.prompt, "quiz-prompt"));
+  if (q.citations && q.citations.length) {
+    card.appendChild(el("span", "Source for this question", "field-label"));
+    card.appendChild(citationRow(q.citations));
+  }
+  const form = el("form", undefined, "quiz-answer-form");
+  const label = el("label", "Your answer", "field-label");
+  label.htmlFor = `quiz-answer-${index}`;
+  const input = el("textarea", undefined, "quiz-answer");
+  input.id = `quiz-answer-${index}`;
+  input.rows = 7;
+  input.placeholder = "Write your answer using ideas from the notes…";
   input.required = true;
-  const btn = el("button", "Check my answer");
+  const btn = el("button", "Check my answer", "primary-btn quiz-submit");
   btn.type = "submit";
-  const loading = loadingBar("GRADING…");
+  const loading = loadingBar("Checking your answer against the rubric…");
   loading.classList.add("hidden");
+  form.appendChild(label);
   form.appendChild(input);
   form.appendChild(loading);
   form.appendChild(btn);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
     btn.disabled = true;
+    input.disabled = true;
     btn.textContent = "Checking…";
     loading.classList.remove("hidden");
     let saved = false;
@@ -375,25 +594,53 @@ function renderQuizCard() {
       const out = el("div", undefined, "card quiz-result");
       if (res.saved) {
         saved = true;
-        out.appendChild(stamp("verified", "PASS"));
-        out.appendChild(el("p", `Grade: ${res.awarded_points}/${res.max_points} — ${res.feedback}`, "grade-line"));
-        out.appendChild(el("p", `Plan v${res.plan_version}: ${res.reason_text}`, "muted"));
+        const score = el("div", undefined, "score-hero");
+        score.appendChild(el("span", "Score", "score-label"));
+        score.appendChild(el("strong", `${res.awarded_points} / ${res.max_points}`, "score-value"));
+        out.appendChild(score);
+        out.appendChild(stamp("verified", "GRADE VERIFIED"));
+        out.appendChild(el("p", "This checks the grading, not whether your answer was right.", "grade-scope-note"));
+        out.appendChild(el("p", res.feedback, "grade-line"));
+        const missing = res.missing_points || [];
+        out.appendChild(el("h4", "What was missing"));
+        if (missing.length) {
+          const ul = el("ul", undefined, "missing-list");
+          for (const m of missing) ul.appendChild(el("li", m));
+          out.appendChild(ul);
+        } else {
+          out.appendChild(el("p", "Nothing key was missing — the answer covered the rubric.", "muted"));
+        }
+        out.appendChild(el("h4", "Where to read"));
+        if (res.citations && res.citations.length) {
+          out.appendChild(citationRow(res.citations));
+        } else {
+          out.appendChild(el("p", "No source citation for this grade.", "muted"));
+        }
+        out.appendChild(el("p", `Plan v${res.plan_version} updated: ${res.reason_text}`, "muted"));
       } else {
-        out.appendChild(stamp("rejected", "RETRY"));
-        out.appendChild(el("p", "The verifier could not confirm this grade. Not quite — review the cited passage and try again."));
+        out.appendChild(stamp("rejected", "GRADE NOT VERIFIED"));
+        out.appendChild(el("p", "The fact-checker could not confirm this grade, so it was not saved. Review the cited passage and try again."));
+        if (res.issues && res.issues.length) {
+          const ul = el("ul", undefined, "missing-list");
+          for (const issue of res.issues) ul.appendChild(el("li", issue));
+          out.appendChild(ul);
+        }
       }
-      const next = el("button", quizState.index + 1 < quizState.questions.length ? "Next question" : "Finish quiz");
+      const last = quizState.index + 1 >= quizState.questions.length;
+      const next = el("button", last ? "Finish quiz" : "Next question", "primary-btn next-btn");
       next.type = "button";
       next.addEventListener("click", () => { quizState.index += 1; renderQuizCard(); });
       out.appendChild(next);
       card.appendChild(out);
       if (res.saved) await refreshState();
+      next.focus();
     } catch (_) {
     } finally {
       loading.classList.add("hidden");
       if (saved) {
         btn.textContent = "Checked";
       } else {
+        input.disabled = false;
         btn.disabled = false;
         btn.textContent = "Check my answer";
       }
@@ -406,7 +653,11 @@ function initTheme() {
   const saved = localStorage.getItem("sc-theme");
   if (saved === "dark") document.documentElement.setAttribute("data-theme", "dark");
   const btn = $("theme-toggle");
-  const sync = () => btn.setAttribute("aria-pressed", document.documentElement.getAttribute("data-theme") === "dark" ? "true" : "false");
+  const sync = () => {
+    const dark = document.documentElement.getAttribute("data-theme") === "dark";
+    btn.setAttribute("aria-pressed", dark ? "true" : "false");
+    btn.textContent = dark ? "Light mode" : "Dark mode";
+  };
   sync();
   btn.addEventListener("click", () => {
     const dark = document.documentElement.getAttribute("data-theme") === "dark";
@@ -421,15 +672,14 @@ async function refreshState() {
 }
 
 initTheme();
+setMobileView("chat");
 renderQuizCard();
 
-document.querySelectorAll(".tabs button").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", "false"));
-    btn.setAttribute("aria-selected", "true");
-    document.querySelectorAll(".tab-content").forEach((c) => c.classList.add("hidden"));
-    $(`tab-${btn.dataset.tab}`).classList.remove("hidden");
-  });
+document.querySelectorAll(".mobile-tabs button").forEach((btn) => {
+  btn.addEventListener("click", () => setMobileView(btn.dataset.view));
+});
+$("trace-toggle").addEventListener("click", () => {
+  setTraceExpanded($("trace-toggle").getAttribute("aria-expanded") !== "true");
 });
 $("ask-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -469,29 +719,36 @@ $("quiz-form").addEventListener("submit", async (ev) => {
     loading.classList.add("hidden");
   }
 });
-$("probe-btn").addEventListener("click", async () => {
-  const btn = $("probe-btn");
+async function runProbe() {
+  const buttons = [$("probe-btn"), $("chat-probe-shortcut")];
   const loading = $("probe-loading");
-  btn.disabled = true;
+  buttons.forEach((b) => { b.disabled = true; });
   loading.classList.remove("hidden");
+  const box = $("probe-result");
+  clear(box);
+  box.appendChild(loadingBar("Running the fact-checker on a deliberately false claim…"));
   try {
     const res = await api("/api/probe", { method: "POST" });
-    const box = $("probe-result");
     clear(box);
     const card = el("div", undefined, "card scan-result");
-    card.appendChild(stamp(res.verdict === "supported" ? "verified" : "rejected",
-      res.verdict === "supported" ? "VERIFIED" : "REJECTED"));
+    const supported = res.verdict === "supported";
+    card.appendChild(stamp(supported ? "verified" : "rejected", supported ? "VERIFIED" : "REJECTED"));
     card.appendChild(el("p", `Claim: ${res.claim}`));
     card.appendChild(el("p", `Verdict: ${res.verdict} — ${(res.issues || []).join("; ")}`));
-    card.appendChild(citationButton(res.citation));
+    card.appendChild(el("p", "The quote below is real; the claim contradicts it.", "muted"));
+    card.appendChild(citationButton(res.citation, 1));
     box.appendChild(card);
     track(res.run_id);
+    if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("tools");
   } catch (_) {
+    clear(box);
   } finally {
-    btn.disabled = false;
+    buttons.forEach((b) => { b.disabled = false; });
     loading.classList.add("hidden");
   }
-});
+}
+$("probe-btn").addEventListener("click", runProbe);
+$("chat-probe-shortcut").addEventListener("click", runProbe);
 $("upload-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const file = $("upload-file").files[0];
@@ -559,4 +816,8 @@ $("reset-btn").addEventListener("click", async () => {
   } catch (_) {}
 });
 $("close-modal").addEventListener("click", () => $("source-modal").close());
+$("source-modal").addEventListener("click", (ev) => {
+  if (ev.target === $("source-modal")) $("source-modal").close();
+});
 refreshState().catch(() => notice("Could not load your study desk."));
+loadLatestRun();

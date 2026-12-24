@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Study Copilot — STUDY_COPILOT.EXE</title>
+  <title>Study Copilot — Exam prep that fact-checks itself</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700&family=Press+Start+2P&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -71,40 +71,45 @@
       <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 16 16" shape-rendering="crispEdges"><use href="#icon-orchestrator"/></svg></span>
       <div>
         <h1>STUDY_COPILOT.EXE</h1>
-        <p class="tagline">Your late-night study desk, with a built-in fact-checker</p>
+        <p class="tagline">Exam prep that fact-checks itself</p>
       </div>
     </div>
     <div class="header-actions">
-      <div id="countdown" class="countdown sticker" aria-live="polite">Loading exam countdown…</div>
+      <div id="countdown" class="countdown" aria-live="polite">Loading exam countdown…</div>
       <button id="theme-toggle" type="button" class="ghost-btn" aria-pressed="false">Dark mode</button>
     </div>
   </header>
 
-  <main class="desk">
-    <section class="panel window sources-panel" aria-label="Course and sources">
-      <div class="win-title win-title-cyan">
-        <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-file"/></svg>
-        <span>SOURCES.EXE</span>
-        <span class="win-controls" aria-hidden="true"><i></i><i></i><i></i></span>
+  <nav class="mobile-tabs" role="tablist" aria-label="Study desk sections">
+    <button type="button" role="tab" data-view="sources" aria-selected="false">Sources</button>
+    <button type="button" role="tab" data-view="chat" aria-selected="true">Study chat</button>
+    <button type="button" role="tab" data-view="tools" aria-selected="false">Study tools</button>
+  </nav>
+
+  <main class="desk" data-view="chat">
+    <section class="panel sources-panel pane" data-pane="sources" aria-label="Course and sources">
+      <div class="panel-head">
+        <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-file"/></svg>
+        <h2>Sources</h2>
       </div>
-      <div class="win-body">
+      <div class="pane-body">
         <div class="source-head">
           <label for="course-select" class="sr-only">Active course</label>
           <select id="course-select" class="course-select" aria-label="Active course"></select>
           <p id="course-title" class="course-title">Loading course…</p>
           <p id="exam-date" class="muted"></p>
         </div>
-        <h3>Lectures</h3>
+        <h3>Lectures and PDFs</h3>
         <div id="document-list" class="doc-list"></div>
 
         <form id="upload-form" class="desk-form">
           <label for="upload-file">Add a PDF to this course</label>
           <input id="upload-file" name="file" type="file" accept="application/pdf" required>
-          <button type="submit">Upload PDF</button>
+          <button type="submit" class="primary-btn">Upload PDF</button>
           <p class="muted">Uploading while the demo is active starts your own course and leaves the demo untouched.</p>
         </form>
         <div id="upload-loading" class="retro-loading hidden" role="status" aria-live="polite">
-          <span class="loading-label">UPLOADING…</span>
+          <span class="loading-label">UPLOADING PDF…</span>
           <div class="loading-track"><div class="loading-fill"></div></div>
         </div>
         <form id="course-form" class="desk-form">
@@ -117,45 +122,60 @@
       </div>
     </section>
 
-    <section class="panel window work-panel" aria-label="Study workspace">
-      <div class="win-title win-title-pink">
-        <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-orchestrator"/></svg>
-        <span>WORKSPACE.EXE</span>
-        <span class="win-controls" aria-hidden="true"><i></i><i></i><i></i></span>
+    <section class="panel chat-panel pane" data-pane="chat" aria-label="Study chat">
+      <div class="panel-head">
+        <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-orchestrator"/></svg>
+        <h2>Study chat</h2>
       </div>
-      <div class="win-body">
+      <div id="chat-scroll" class="chat-scroll">
         <div id="needs-upload" class="needs-upload hidden" role="status">
           <strong>Upload a PDF to start this course.</strong>
-          <p>This course has no material yet. Add a PDF in the left panel (or switch to the demo course) to unlock Ask, Quiz and Plan.</p>
+          <p>This course has no material yet. Add a PDF in Sources (or switch to the demo course) to unlock the chat, quiz and plan.</p>
         </div>
-        <nav class="tabs" role="tablist">
-          <button type="button" role="tab" data-tab="ask" aria-selected="true">Ask</button>
-          <button type="button" role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
-          <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
-          <button type="button" role="tab" data-tab="probe" aria-selected="false">Test the fact-checker</button>
-        </nav>
-
-        <div id="tab-ask" class="tab-content">
-          <p class="section-hint">Try an example question, or ask your own. Every answer must quote your notes.</p>
-          <div id="example-questions" class="examples" aria-label="Example questions"></div>
-          <form id="ask-form" class="desk-form">
-            <label for="question-input">Your question</label>
-            <textarea id="question-input" rows="3" maxlength="500" placeholder="Ask about your lectures…" required></textarea>
-            <button id="ask-btn" type="submit">Ask my notes</button>
-          </form>
-          <div id="ask-loading" class="retro-loading hidden" role="status" aria-live="polite">
-            <span class="loading-label">ASKING NOTES…</span>
-            <div class="loading-track"><div class="loading-fill"></div></div>
+        <div id="course-summary" class="summary-card hidden" aria-live="polite"></div>
+        <div id="suggested-wrap" class="suggested-wrap">
+          <h3>Suggested questions</h3>
+          <div id="example-questions" class="examples" aria-label="Suggested questions"></div>
+        </div>
+        <div id="ask-result" class="result chat-window" aria-live="polite"></div>
+        <div class="fact-check-shortcut">
+          <div>
+            <strong>See the fact-checker reject a false claim</strong>
+            <p class="muted">Runs a deliberately false claim with a real quote through the same verifier.</p>
           </div>
-          <div id="ask-result" class="result chat-window" aria-live="polite"></div>
+          <button id="chat-probe-shortcut" type="button" class="secondary-btn">Test the fact-checker</button>
         </div>
+      </div>
+      <form id="ask-form" class="composer desk-form">
+        <label for="question-input" class="sr-only">Your question</label>
+        <textarea id="question-input" rows="3" maxlength="500" placeholder="Ask about your notes…" required></textarea>
+        <div class="composer-row">
+          <span class="composer-note">Answers quote your PDFs. Free tier can take 20–30 seconds when busy.</span>
+          <button id="ask-btn" type="submit" class="primary-btn">Ask my notes</button>
+        </div>
+      </form>
+      <div id="ask-loading" class="retro-loading hidden" role="status" aria-live="polite">
+        <span class="loading-label">ASKING NOTES…</span>
+        <div class="loading-track"><div class="loading-fill"></div></div>
+      </div>
+    </section>
 
-        <div id="tab-quiz" class="tab-content hidden">
+    <section class="panel tools-panel pane" data-pane="tools" aria-label="Study tools">
+      <div class="panel-head">
+        <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-quiz"/></svg>
+        <h2>Study tools</h2>
+      </div>
+      <div class="pane-body tools-scroll">
+        <section class="tool-card" aria-label="Quiz">
+          <div class="tool-head">
+            <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-quiz"/></svg>
+            <h3>Quiz</h3>
+          </div>
           <form id="quiz-form" class="desk-form inline-form">
             <label for="quiz-count">Questions</label>
             <input id="quiz-count" type="number" min="2" max="6" value="4">
             <label class="checkbox"><input id="quiz-weak" type="checkbox"> Focus weak topics</label>
-            <button id="quiz-btn" type="submit">Generate quiz</button>
+            <button id="quiz-btn" type="submit" class="primary-btn">Generate quiz</button>
           </form>
           <div id="quiz-loading" class="retro-loading hidden" role="status" aria-live="polite">
             <span class="loading-label">BUILDING QUIZ…</span>
@@ -166,60 +186,64 @@
             <div class="progress-track"><div id="quiz-progress-fill" class="progress-fill"></div></div>
           </div>
           <div id="quiz-area" class="result" aria-live="polite"></div>
-        </div>
+        </section>
 
-        <div id="tab-plan" class="tab-content hidden">
-          <div id="plan-why" class="result"></div>
-          <h3>Topic mastery</h3>
-          <div id="mastery-bars" class="mastery"></div>
-          <h3>Day-by-day timeline</h3>
-          <div id="plan-timeline" class="timeline"></div>
-        </div>
-
-        <div id="tab-probe" class="tab-content hidden">
-          <div class="system-scan-window">
-            <div class="scan-title">
-              <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-scan"/></svg>
-              <span>SYSTEM_SCAN.EXE</span>
-            </div>
-            <p class="section-hint">Send a deliberately false claim with a real quote through the verifier to see it catch the contradiction.</p>
-            <p id="probe-hint" class="muted"></p>
-            <button id="probe-btn" type="button">Test the fact-checker</button>
-            <div id="probe-loading" class="retro-loading hidden" role="status" aria-live="polite">
-              <span class="loading-label">SCANNING…</span>
-              <div class="loading-track"><div class="loading-fill"></div></div>
-            </div>
-            <div id="probe-result" class="result" aria-live="polite"></div>
+        <section class="tool-card" aria-label="Study plan">
+          <div class="tool-head">
+            <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-planner"/></svg>
+            <h3>Study plan</h3>
           </div>
-        </div>
-      </div>
-    </section>
+          <div id="plan-why" class="result"></div>
+          <h4>Topic mastery</h4>
+          <div id="mastery-bars" class="mastery"></div>
+          <h4>Day-by-day timeline</h4>
+          <div id="plan-timeline" class="timeline"></div>
+        </section>
 
-    <section class="panel window trace-panel" aria-label="Agent trace">
-      <div class="win-title win-title-cyan">
-        <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-planner"/></svg>
-        <span>AGENT_TRACE.EXE</span>
-        <span class="win-controls" aria-hidden="true"><i></i><i></i><i></i></span>
-      </div>
-      <div class="win-body">
-        <div id="trace-status" class="muted trace-status">Waiting for a run…</div>
-        <ol id="trace-list" class="trace-list"></ol>
+        <section class="tool-card system-scan-window" aria-label="Test the fact-checker">
+          <div class="tool-head scan-title">
+            <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-scan"/></svg>
+            <h3>SYSTEM_SCAN.EXE</h3>
+          </div>
+          <h4>Test the fact-checker</h4>
+          <p class="section-hint">Send a deliberately false claim with a real quote through the verifier to see it catch the contradiction.</p>
+          <p class="load-note">First load may take about a minute on the free tier.</p>
+          <p id="probe-hint" class="muted"></p>
+          <button id="probe-btn" type="button" class="primary-btn">Test the fact-checker</button>
+          <div id="probe-loading" class="retro-loading hidden" role="status" aria-live="polite">
+            <span class="loading-label">SCANNING…</span>
+            <div class="loading-track"><div class="loading-fill"></div></div>
+          </div>
+          <div id="probe-result" class="result" aria-live="polite"></div>
+        </section>
+
+        <section class="tool-card trace-card" aria-label="How this was checked">
+          <div class="tool-head">
+            <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-verifier"/></svg>
+            <h3>How this was checked</h3>
+          </div>
+          <div id="trace-status" class="trace-status" aria-live="polite">Waiting for a run…</div>
+          <button id="trace-toggle" type="button" class="ghost-btn full" aria-expanded="false">Show full timeline</button>
+          <div id="trace-panel" class="trace-panel hidden">
+            <ol id="trace-list" class="trace-list"></ol>
+          </div>
+        </section>
       </div>
     </section>
   </main>
 
-  <dialog id="source-modal" class="source-modal window">
-    <div class="win-title win-title-pink">
-      <svg class="win-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-file"/></svg>
-      <span>SOURCE_PEEK.EXE</span>
+  <dialog id="source-modal" class="source-modal" aria-labelledby="source-title">
+    <div class="modal-head">
+      <span class="modal-kicker">Source page</span>
+      <button id="close-modal" type="button" class="ghost-btn">Close</button>
     </div>
     <div class="modal-body">
       <h3 id="source-title">Source passage</h3>
-      <p class="muted">Verbatim quote from your source</p>
-      <blockquote id="source-body" class="highlight-passage"></blockquote>
-      <button id="close-modal" type="button">Close</button>
+      <p id="source-subtitle" class="muted">Verbatim quote highlighted in the page text</p>
+      <div id="source-body" class="source-page"></div>
     </div>
   </dialog>
+  <div id="cite-preview" class="cite-preview hidden" role="tooltip"></div>
   <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
   <script src="/static/app.js"></script>
 </body>

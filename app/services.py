@@ -240,6 +240,17 @@ class Service:
         finally:
             conn.close()
 
+    def lookup_workspace(self, token: str | None) -> int | None:
+        """Return the workspace id for an existing cookie token without creating one."""
+        if not token:
+            return None
+        conn = self.db.connect()
+        try:
+            row = conn.execute("SELECT id FROM workspaces WHERE token = ?", (token,)).fetchone()
+            return int(row["id"]) if row else None
+        finally:
+            conn.close()
+
     def _ensure_demo_documents(self) -> None:
         """Load shared read-only demo documents once at startup."""
         bundle_path = self.settings.SEED_DIR / "demo_course.json"

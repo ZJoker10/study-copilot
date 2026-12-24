@@ -19,7 +19,7 @@
       {
         "doc_id": "doc_demo_trees",
         "page": 1,
-        "quote": "A binary search tree is a binary tree in which every node stores a key."
+        "quote": "A binary search tree is a binary tree in which every node stores a key, and for each node all keys in its left subtree are smaller than the node's key"
       },
       {
         "doc_id": "doc_demo_graphs",

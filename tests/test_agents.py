@@ -201,3 +201,56 @@ def test_planner_schedule_and_diff(tmp_path):
     diff = plan_diff(first, second)
     assert isinstance(diff["changes"], list)
     assert diff["reason_text"]
+
+
+def test_validate_grade_rejects_invalid_rubric_totals(tmp_path):
+    from app.agents.verifier import verify_summary
+    from app.contracts import Citation
+
+    db = _seed_course(tmp_path)
+    llm = FakeLLMProvider()  # no LLM call should be needed for invalid totals
+    for rubric in (
+        [RubricCriterion(criterion="Zero", points=0)],
+        [RubricCriterion(criterion="Negative", points=-2)],
+        [],
+    ):
+        grade = GradeDraft(
+            rubric_results=[],
+            awarded_points=0,
+            feedback="bad rubric",
+            missing_points=[],
+            citations=[GOOD_CITATION],
+        )
+        issues = validate_grade(grade, rubric)
+        assert any("positive" in issue or "empty" in issue for issue in issues), issues
+
+    rubric = [
+        RubricCriterion(criterion="One", points=2),
+        RubricCriterion(criterion="Two", points=2),
+    ]
+    duplicate = GradeDraft(
+        rubric_results=[
+            RubricResult(criterion_index=0, points=2, explanation="first"),
+            RubricResult(criterion_index=0, points=2, explanation="again"),
+        ],
+        awarded_points=4,
+        feedback="duplicate criterion",
+        missing_points=[],
+        citations=[GOOD_CITATION],
+    )
+    issues = validate_grade(duplicate, rubric)
+    assert any("Duplicate criterion_index" in issue for issue in issues)
+    ok, _ = verify_grade(db, llm, duplicate, rubric, "source")
+    assert not ok
+
+    good_summary = "Dijkstra requires all edge weights to be non-negative."
+    verified, issues = verify_summary(db, good_summary, [GOOD_CITATION])
+    assert verified is True and issues == []
+    bad, issues = verify_summary(
+        db,
+        good_summary,
+        [Citation(doc_id="doc_demo_graphs", page=4, quote="Not on the page.")],
+    )
+    assert bad is False and any("Quote not found" in issue for issue in issues)
+    empty, issues = verify_summary(db, "", [GOOD_CITATION])
+    assert empty is False and any("empty" in issue for issue in issues)

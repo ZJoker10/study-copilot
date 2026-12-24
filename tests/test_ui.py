@@ -26,8 +26,32 @@ def test_index_and_assets():
     js = client.get("/static/app.js").text
     assert "innerHTML" not in js
     assert js.count("track(res.run_id)") >= 4
+    for copy in (
+        "GRADE VERIFIED",
+        "This checks the grading, not whether your answer was right.",
+        "I couldn't confirm this from your notes",
+        "How to rephrase",
+        "What was missing",
+        "Where to read",
+        "Show full timeline",
+        "Test the fact-checker",
+    ):
+        joined = index.text + js
+        assert copy in joined, copy
+    assert 'data-pane="sources"' in index.text
+    assert 'data-pane="chat"' in index.text
+    assert 'data-pane="tools"' in index.text
+    assert 'class="mobile-tabs"' in index.text
+    assert 'id="course-summary"' in index.text
+    assert 'id="trace-toggle"' in index.text
+    assert 'id="chat-probe-shortcut"' in index.text
+    assert 'id="cite-preview"' in index.text
     css = client.get("/static/app.css").text
     for color in ("#E2E8F0", "#FFFFFF", "#1D2140", "#FF47A3", "#00D4FF", "#16875A", "#C4342D"):
         assert color in css
     assert 'data-theme="dark"' in css or '[data-theme="dark"]' in css
     assert "prefers-reduced-motion" in css
+    # Calmer Y2K: pixel font only on the app name and no thick 2px borders.
+    assert css.count("Press Start 2P") == 1
+    assert "border: 2px" not in css
+    assert "win-controls" not in css
