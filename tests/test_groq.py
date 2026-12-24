@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.contracts import Citation
+from app.contracts import BatchJudgeItem, Citation, JudgeVerdict
 from app.llm.base import LLMInvalidOutput, LLMRateLimited, LLMTimeout, LLMUnavailable
 from app.llm.groq import GroqProvider, create_provider
 from app.llm.schema import prepare_schema
@@ -42,6 +42,13 @@ def test_groq_strict_schema_prepared():
     assert "$ref" not in json.dumps(schema)
     assert schema["additionalProperties"] is False
     assert set(schema["required"]) == {"doc_id", "page", "quote"}
+
+
+def test_groq_judge_schema_constrains_verdict_enum():
+    schema = prepare_schema(JudgeVerdict, strict=True)
+    assert schema["properties"]["verdict"]["enum"] == ["supported", "unsupported"]
+    batch_schema = prepare_schema(BatchJudgeItem, strict=True)
+    assert batch_schema["properties"]["verdict"]["enum"] == ["supported", "unsupported"]
 
 
 def test_groq_generate_structured():

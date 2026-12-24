@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import List
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 # --- Citation ---
 
@@ -75,7 +75,7 @@ class TopicList(BaseModel):
 # --- JudgeVerdict ---
 
 class JudgeVerdict(BaseModel):
-    verdict: str
+    verdict: str = Field(json_schema_extra={"enum": ["supported", "unsupported"]})
     issues: List[str]
 
     @field_validator("verdict")
@@ -90,7 +90,7 @@ class JudgeVerdict(BaseModel):
 
 class BatchJudgeItem(BaseModel):
     index: int
-    verdict: str
+    verdict: str = Field(json_schema_extra={"enum": ["supported", "unsupported"]})
     issues: List[str]
 
     @field_validator("verdict")

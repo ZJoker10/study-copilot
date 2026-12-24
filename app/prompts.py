@@ -12,4 +12,4 @@ SYSTEM_GRADE_REPAIR = _UNTRUSTED + " Repair the flagged grade."
 SYSTEM_JUDGE_ANSWER = _UNTRUSTED + ' Judge whether the answer is "supported" or "unsupported"; list issues.'
 SYSTEM_JUDGE_QUESTIONS_BATCH = _UNTRUSTED + ' Judge each question "supported" or "unsupported"; list issues.'
 SYSTEM_JUDGE_GRADE = _UNTRUSTED + ' Judge whether the grade is "supported" or "unsupported"; list issues.'
-SYSTEM_JUDGE_PROBE = _UNTRUSTED + " Judge whether the probe claim is supported by the cited quote."
+SYSTEM_JUDGE_PROBE = _UNTRUSTED + ' Judge whether the probe claim is "supported" or "unsupported" by the cited quote; list issues.'
