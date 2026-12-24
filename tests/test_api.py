@@ -352,6 +352,14 @@ def test_non_cs_user_course_end_to_end(tmp_path):
     assert state["mastery"] and state["mastery"][0]["name"] == "Photosynthesis"
 
 
+def test_grade_rejects_non_integer_question_id(tmp_path):
+    client = _client(tmp_path, FakeLLMProvider())
+    client.get("/api/state")
+    res = client.post("/api/grade", json={"question_id": "not-an-id", "answer": "x"})
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "BAD_REQUEST"
+
+
 def test_upload_with_demo_active_creates_user_course_and_keeps_demo_untouched(tmp_path):
     llm = FakeLLMProvider()
     client = _client(tmp_path, llm)

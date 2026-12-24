@@ -12,7 +12,7 @@ On Render's free tier the service spins down after inactivity, so the first load
 
 ## The Verifier in action
 
-The screenshot below shows a real Ask run on the live app: the first answer is **rejected** by the Verifier because a cited quote is not found verbatim on the cited page, the Retrieval step repairs it once, and the second check passes (`supported`). The Agent Trace panel on the right shows each handoff and latency.
+The screenshot below shows a real Ask run on the live app in the current Study Desk UI: the first answer is **rejected** by the Verifier because a cited quote is not found verbatim on the cited page, the Retrieval step repairs it once, and the second check passes (`supported`). The Agent Trace panel on the right shows each handoff and latency.
 
 ![Agent trace showing the Verifier rejecting an answer, repairing it, and marking the result supported](docs/verifier-reject-repair.png)
 
@@ -21,7 +21,7 @@ The screenshot below shows a real Ask run on the live app: the first answer is *
 Uploading lecture PDFs to a generic chat assistant gives fluent answers with no guarantee that a claim is actually in the notes, and study schedules that never react to what you missed. Study Copilot adds two safeguards:
 
 - **Verified citations.** Every answer, quiz question, and grade must include a `doc_id`, page number, and verbatim quote that exists on that page. The Verifier checks quotes deterministically before any LLM judge runs. When verification fails, answers are withheld, quiz questions are dropped, and grades are not saved. One repair attempt is allowed (`VERIFY_MAX_ATTEMPTS=2`).
-- **A plan that adapts to quiz mistakes.** Graded answers update topic mastery in SQLite, and the deterministic Planner writes a new plan version with a diff and a plain-English reason explaining which topics gained or lost minutes after the quiz.
+- **A plan that adapts to your material and quiz mistakes.** Uploading a PDF derives topics from its headings (or one validated LLM topic call) and rebuilds the plan. Graded answers update topic mastery in SQLite, and the deterministic Planner writes a new plan version with a diff and a plain-English reason explaining which topics gained or lost minutes after the quiz or upload.
 
 ## Architecture
 
@@ -46,12 +46,19 @@ graph TD
     classDef DataLayer fill:#ff1493,color:#fff,stroke:#080d1a
     classDef External fill:#444,color:#ccc,stroke:#666
 
+    subgraph Legend["Legend"]
+        direction LR
+        L1["Primary = agents"]:::Primary
+        L2["Gateway = API / LLM"]:::Gateway
+        L3["DataLayer = SQLite / seed"]:::DataLayer
+        L4["External = browser"]:::External
+    end
+
     class ORCH,RET,QZ,VER,PLN Primary
     class API,LLM Gateway
     class DB,SEED DataLayer
     class UI External
-
-    legend Note over UI,SEED: Primary = agents | Gateway = API/LLM | DataLayer = SQLite/seed | External = browser
+    style Legend fill:#080d1a,color:#00ffff,stroke:#00ffff
 ```
 
 | Agent | What it does |
@@ -60,7 +67,7 @@ graph TD
 | **Quiz** (`app/agents/quiz.py`) | Drafts and repairs grounded quiz questions with rubrics and citations; grades and repairs student answers using Pydantic-validated JSON output. |
 | **Verifier** (`app/agents/verifier.py`) | Normalized verbatim quote-on-page check and rubric arithmetic first, then a fresh-context LLM judge. Skips the LLM when deterministic checks fail. |
 | **Planner** (`app/agents/planner.py`) | Pure Python mastery-weighted, largest-remainder allocation over up to 14 days, deterministic plan diff, "why it changed" text, and transactional replan. |
-| **Orchestrator** (`app/services.py`) | Anonymous workspace cookie, demo seed restore, run and trace persistence, rate limits, demo-result cache, and friendly quota/error mapping. |
+| **Orchestrator** (`app/services.py`) | Anonymous workspace cookie, active course selection, demo seed restore, PDF uploads with derived topics, run and trace persistence, rate limits, document-signature-aware demo cache, and friendly quota/error mapping. |
 
 ## Try it in 2 minutes
 
@@ -68,7 +75,7 @@ graph TD
 2. In the **Ask** tab, enter `Why can't Dijkstra's algorithm handle negative edge weights?`, then click the citation to see the quoted passage from the lecture. Watch the Agent Trace panel for the handoffs and latencies.
 3. Open the **Quiz** tab, generate a quiz, and submit an answer. A verified grade saves to the database and creates a new plan version.
 4. Open the **Plan** tab to see the day-by-day schedule and the reason the plan changed after grading.
-5. Open **Verifier probe** to run a deliberately false claim citing a real sentence through the same pipeline; the fact-checker rejects it. Use **Reset demo** to restore the starting state.
+5. Open **Test the fact-checker** to run a deliberately false claim citing a real sentence through the same pipeline; the fact-checker rejects it. Use **Reset demo** to restore the preloaded demo course, switch back to it, and clear the demo result cache; your own courses stay in the course selector.
 
 ### Use your own PDFs
 
@@ -104,7 +111,7 @@ CI (`.github/workflows/ci.yml`) runs `ruff check .` and `python -m pytest -q` on
 
 - **Provider failures** (`LLMTimeout`, `LLMRateLimited`, `LLMUnavailable`, `LLMInvalidOutput`) retry with bounded exponential backoff and map to HTTP 504, 429 (with `Retry-After`), 503, and 502 with clear messages. When the free quota runs out, `QUOTA_EXCEEDED` is shown and cached demo results remain available.
 - **Upload validation**: 10 MB and 100 page limits, `%PDF` magic bytes, encryption, page count, and a 50-character minimum of extractable text; at most 5 documents per course.
-- **Groq free-tier limits**: for `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b`, the [official rate-limits page](https://console.groq.com/docs/rate-limits) lists **10 RPM, 100 RPD, 8K TPM, 200K TPD**. An uncached full demo flow uses roughly 7 LLM requests and 13K tokens, so expect about **12–14 full demo runs per day**; demo-course results are cached per workspace so repeated runs do not call the LLM.
+- **Groq free-tier limits**: for `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b`, the [official rate-limits page](https://console.groq.com/docs/rate-limits) lists **10 RPM, 100 RPD, 8K TPM, 200K TPD**. An uncached full demo flow uses roughly 7 LLM requests and 13K tokens, so expect about **12–14 full demo runs per day**; repeated demo answers and quizzes are cached per workspace and keyed by the course's document signature so they do not call the LLM.
 - **Render free tier uses ephemeral disk**: uploaded PDFs, workspace state, and the SQLite database are wiped on restart or redeploy. The preloaded demo course is restored from `seed/demo_course.json` at startup.
 - **Keyword retrieval only**: FTS5 BM25 matches keywords; there is no semantic or embedding-based search.
 - **Anonymous workspaces**: an HttpOnly cookie isolates each browser workspace, with per-workspace and per-IP rate limits. Do not upload confidential documents to the public deployment.

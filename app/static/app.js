@@ -94,12 +94,18 @@ function renderCourses(state) {
   const select = $("course-select");
   clear(select);
   for (const course of state.courses || []) {
-    const label = `${course.title}${course.is_demo ? " (demo)" : ""} · ${course.document_count} PDF${course.document_count === 1 ? "" : "s"}`;
+    const count = `${course.document_count} PDF${course.document_count === 1 ? "" : "s"}`;
+    const label = course.is_demo ? `Demo course · ${count}` : `${course.title} · ${count}`;
     const option = el("option", label);
     option.value = String(course.id);
     select.appendChild(option);
   }
   select.value = String(state.active_course_id || (state.course && state.course.id) || "");
+}
+function clearTrace() {
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  $("trace-status").textContent = "Waiting for a run…";
+  clear($("trace-list"));
 }
 function renderState(state) {
   setDocLabels(state.documents || []);
@@ -146,10 +152,24 @@ function renderPlan(plan, mastery) {
   if (plan.changes && plan.changes.length) {
     const ul = el("ul");
     for (const c of plan.changes) {
-      const line = c.topic ? `${c.topic}: ${c.delta_minutes > 0 ? "+" : ""}${c.delta_minutes} min` : JSON.stringify(c);
+      let line;
+      if (c.topic) {
+        line = `${c.topic}: ${c.delta_minutes > 0 ? "+" : ""}${c.delta_minutes} min`;
+      } else if (c.type === "created") {
+        line = `Plan created: ${c.detail || plan.summary}`;
+      } else if (c.type === "exam_date_changed") {
+        line = `Exam date set to ${c.exam_date || "none"}`;
+      } else {
+        line = c.detail || c.type || "Updated";
+      }
       ul.appendChild(el("li", line));
     }
-    why.appendChild(el("strong", "What moved after the quiz:"));
+    const heading = plan.trigger === "upload"
+      ? "What changed after upload:"
+      : plan.trigger === "quiz_graded"
+        ? "What moved after the quiz:"
+        : "What changed in this version:";
+    why.appendChild(el("strong", heading));
     why.appendChild(ul);
   } else {
     why.appendChild(el("p", "No minute changes since the previous version.", "muted"));
@@ -382,6 +402,7 @@ $("upload-form").addEventListener("submit", async (ev) => {
     $("upload-file").value = "";
     quizState = null;
     renderQuizCard();
+    clearTrace();
     await refreshState();
   } catch (err) { notice(String(err)); }
 });
@@ -396,6 +417,9 @@ $("course-form").addEventListener("submit", async (ev) => {
     $("exam-date-input").value = "";
     quizState = null;
     renderQuizCard();
+    clear($("ask-result"));
+    clear($("probe-result"));
+    clearTrace();
     await refreshState();
   } catch (_) {}
 });
@@ -408,12 +432,20 @@ $("course-select").addEventListener("change", async (ev) => {
     renderQuizCard();
     clear($("ask-result"));
     clear($("probe-result"));
+    clearTrace();
     await refreshState();
   } catch (_) {}
 });
 $("reset-btn").addEventListener("click", async () => {
-  try { await api("/api/reset", { method: "POST" }); quizState = null; renderQuizCard(); await refreshState(); }
-  catch (_) {}
+  try {
+    await api("/api/reset", { method: "POST" });
+    quizState = null;
+    renderQuizCard();
+    clear($("ask-result"));
+    clear($("probe-result"));
+    clearTrace();
+    await refreshState();
+  } catch (_) {}
 });
 $("close-modal").addEventListener("click", () => $("source-modal").close());
 refreshState().catch(() => notice("Could not load your study desk."));

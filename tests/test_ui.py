@@ -14,6 +14,8 @@ def test_index_and_assets():
     assert "Bricolage+Grotesque" in index.text
     assert "Nunito+Sans" in index.text
     assert "countdown" in index.text
+    assert 'id="course-select"' in index.text
+    assert 'id="needs-upload"' in index.text
     for asset in ("/static/app.css", "/static/app.js"):
         res = client.get(asset)
         assert res.status_code == 200

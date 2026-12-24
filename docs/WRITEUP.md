@@ -12,7 +12,7 @@ Study Copilot is a five-agent pipeline over uploaded PDFs and an original CS 210
 2. **Quiz** generates grounded questions with rubrics and citations, and grades student answers using strict JSON schemas.
 3. **Verifier** checks every normalized quote verbatim against the cited page *before* calling an LLM judge in a fresh context. If the deterministic check fails, the LLM is not called. One repair attempt is allowed (`VERIFY_MAX_ATTEMPTS=2`); rejected answers are withheld, rejected questions are dropped, and rejected grades are never saved.
 4. **Planner** is pure deterministic Python: mastery-weighted largest-remainder allocation across up to 14 days, plus a plan diff and human-readable "why it changed" text.
-5. **Orchestrator** persists runs and per-handoff trace events in SQLite, maps provider quota errors to friendly messages, caches demo-course results, and enforces workspace and IP rate limits.
+5. **Orchestrator** manages active courses and uploads, derives topics from PDF headings (or one validated LLM call), persists runs and per-handoff trace events in SQLite, maps provider quota errors to friendly messages, caches demo-course results, and enforces workspace and IP rate limits.
 
 Every handoff appears in the right-hand Agent Trace panel with latency, status, and expandable details. Citations open a source-peek modal showing the exact verbatim quote.
 
@@ -25,7 +25,7 @@ Every handoff appears in the right-hand Agent Trace panel with latency, status, 
 
 ## Cost and quota
 
-On Groq's FREE tier (10 RPM, 100 RPD, 8K TPM, 200K TPD), a full uncached demo flow uses ~7 requests and ~13K tokens, supporting ~12–14 full demo runs per day. Demo-course caching makes repeated runs free of LLM calls. Clear quota messages appear when the limit is hit.
+On Groq's FREE tier (10 RPM, 100 RPD, 8K TPM, 200K TPD), a full uncached demo flow uses ~7 requests and ~13K tokens, supporting ~12–14 full demo runs per day. Repeated demo answers and quizzes are cached per workspace and keyed by the course's document signature, so cached runs make no LLM calls and uploads never leave stale cached results behind. Clear quota messages appear when the limit is hit.
 
 ## Honest verification demo
 

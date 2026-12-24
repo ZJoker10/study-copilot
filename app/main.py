@@ -114,7 +114,10 @@ async def api_grade(request: Request, svc: Service = Depends(get_service)) -> di
     raw_qid = body.get("question_id")
     if raw_qid is None:
         raise AppError(400, "BAD_REQUEST", "question_id is required.")
-    question_id = int(raw_qid)
+    try:
+        question_id = int(raw_qid)
+    except (TypeError, ValueError) as e:
+        raise AppError(400, "BAD_REQUEST", "question_id must be an integer.") from e
     answer = str(body.get("answer", "")).strip()
     if not answer or len(answer) > settings.MAX_ANSWER_CHARS:
         raise AppError(400, "BAD_ANSWER", "Answer is required and must be under 2000 characters.")
