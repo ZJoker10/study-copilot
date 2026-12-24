@@ -49,6 +49,22 @@ class QuestionRepair(BaseModel):
     question: QuestionDraft
 
 
+def _validate_topic_names(v: List[str]) -> List[str]:
+    cleaned: List[str] = []
+    seen: set[str] = set()
+    for raw in v:
+        name = " ".join(str(raw).split()).strip(" -:;")
+        if not (2 <= len(name) <= 80):
+            raise ValueError("each topic must be between 2 and 80 characters")
+        key = name.casefold()
+        if key not in seen:
+            seen.add(key)
+            cleaned.append(name)
+    if not (1 <= len(cleaned) <= 8):
+        raise ValueError("between 1 and 8 topics are required")
+    return cleaned
+
+
 class TopicList(BaseModel):
     """Validated topic names extracted from uploaded course material."""
 
@@ -57,19 +73,28 @@ class TopicList(BaseModel):
     @field_validator("topics")
     @classmethod
     def _validate_topics(cls, v: List[str]) -> List[str]:
-        cleaned: List[str] = []
-        seen: set[str] = set()
-        for raw in v:
-            name = " ".join(str(raw).split()).strip(" -:;")
-            if not (2 <= len(name) <= 80):
-                raise ValueError("each topic must be between 2 and 80 characters")
-            key = name.casefold()
-            if key not in seen:
-                seen.add(key)
-                cleaned.append(name)
-        if not (1 <= len(cleaned) <= 8):
-            raise ValueError("between 1 and 8 topics are required")
-        return cleaned
+        return _validate_topic_names(v)
+
+
+class UploadOverview(BaseModel):
+    """One-call course overview: short summary, supporting quotes, and topics."""
+
+    summary: str
+    citations: List[Citation]
+    topics: List[str]
+
+    @field_validator("summary")
+    @classmethod
+    def _validate_summary(cls, v: str) -> str:
+        text = " ".join(str(v).split()).strip()
+        if not (15 <= len(text) <= 600):
+            raise ValueError("summary must be between 15 and 600 characters")
+        return text
+
+    @field_validator("topics")
+    @classmethod
+    def _validate_topics(cls, v: List[str]) -> List[str]:
+        return _validate_topic_names(v)
 
 
 # --- JudgeVerdict ---

@@ -17,7 +17,6 @@ from app.contracts import (
     QuestionDraft,
     RubricCriterion,
     RubricResult,
-    TopicList,
 )
 from app.llm.base import LLMRateLimited
 from app.llm.fake import FakeLLMProvider
@@ -476,9 +475,18 @@ def test_topics_from_headings_or_one_validated_llm_call(tmp_path):
     )
     assert extract_topics_from_pages([ai_slide_text]) == ["Intelligent Agents"]
 
-    llm = FakeLLMProvider(
-        generation_items=[TopicList(topics=["Thermodynamics", "Entropy"])]
-    )
+    def overview(purpose, system, user, schema_model):
+        match = __import__("re").search(r'<source doc_id="([^"]+)" page="(\d+)">', user)
+        doc_id, page = match.group(1), int(match.group(2))
+        quote = "Heat flows spontaneously from a hotter body to a colder body."
+        assert quote in user
+        return {
+            "summary": "Heat flows from hot bodies to cold bodies and entropy never decreases in isolation.",
+            "citations": [{"doc_id": doc_id, "page": page, "quote": quote}],
+            "topics": ["Thermodynamics", "Entropy"],
+        }
+
+    llm = FakeLLMProvider(generation_items=[overview])
     client = _client(tmp_path, llm)
     created = client.post("/api/courses", json={"title": "Physics", "exam_date": None})
     assert created.status_code == 200
@@ -491,9 +499,12 @@ def test_topics_from_headings_or_one_validated_llm_call(tmp_path):
     assert up.status_code == 200, up.text
     assert up.json()["topics_source"] == "llm"
     assert up.json()["topics"] == ["Thermodynamics", "Entropy"]
-    assert [c["purpose"] for c in llm._calls] == ["topics"]
+    assert up.json()["summary_verified"] is True
+    assert [c["purpose"] for c in llm._calls] == ["overview"]
     state = client.get("/api/state").json()
     assert [t["name"] for t in state["topics"]] == ["Thermodynamics", "Entropy"]
+    assert state["summary"]["verified"] is True
+    assert state["summary"]["citations"][0]["doc_id"] == up.json()["document_id"]
     assert {item["topic"] for item in state["plan"]["schedule"][0]["items"]} == {
         "Thermodynamics", "Entropy"
     }

@@ -72,15 +72,26 @@ def validate_grade(grade: GradeDraft, rubric: list[Any]) -> list[str]:
     """Check rubric arithmetic and citation presence without an LLM call."""
     issues = []
     max_points = sum(int(r.points) for r in rubric)
+    if not rubric:
+        issues.append("Rubric is empty.")
+    if any(int(r.points) <= 0 for r in rubric):
+        issues.append("Every rubric criterion must be worth positive points.")
+    if max_points <= 0:
+        issues.append("Rubric total must be positive.")
     if not grade.rubric_results:
         issues.append("No rubric results.")
     if len(grade.rubric_results) != len(rubric):
         issues.append("Rubric result count does not match rubric.")
+    seen_indices: set[int] = set()
     total = 0
-    for i, result in enumerate(grade.rubric_results):
+    for result in grade.rubric_results:
         if result.criterion_index < 0 or result.criterion_index >= len(rubric):
             issues.append(f"Invalid criterion_index {result.criterion_index}.")
             continue
+        if result.criterion_index in seen_indices:
+            issues.append(f"Duplicate criterion_index {result.criterion_index}.")
+            continue
+        seen_indices.add(result.criterion_index)
         max_for_criterion = int(rubric[result.criterion_index].points)
         if result.points < 0 or result.points > max_for_criterion:
             issues.append(f"Points out of range for criterion {result.criterion_index}.")
@@ -92,6 +103,23 @@ def validate_grade(grade: GradeDraft, rubric: list[Any]) -> list[str]:
     if not grade.citations:
         issues.append("No citations provided for grade.")
     return issues
+
+
+def verify_summary(
+    db: Database,
+    summary: str,
+    citations: list[Citation],
+) -> tuple[bool, list[str]]:
+    """Deterministic summary check: non-trivial text plus verbatim quote-on-page citations."""
+    issues: list[str] = []
+    text = " ".join(str(summary or "").split()).strip()
+    if not (15 <= len(text) <= 600):
+        issues.append("Summary is empty or too long.")
+    if not citations:
+        issues.append("Summary has no citations.")
+    else:
+        issues.extend(check_citations(db, citations))
+    return not issues, issues
 
 
 def _judge(llm: BaseLLM, system: str, user: str) -> tuple[str, list[str]]:

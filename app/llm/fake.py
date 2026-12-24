@@ -54,19 +54,15 @@ class FakeLLMProvider(BaseLLM):
 
         item = self._queue.pop(0)
 
-        # If item is a dict, validate into schema_model
-        if isinstance(item, dict):
+        # Callables let tests derive a response from the prompt (for example, the doc_id).
+        if callable(item):
+            item = item(purpose, system, user, schema_model)
+        if isinstance(item, BaseModel):
+            validated = schema_model.model_validate(item.model_dump())
+        elif isinstance(item, dict):
             validated = schema_model.model_validate(item)
-        elif isinstance(item, BaseModel):
-            validated = item
         else:
-            # Assume it's already the right type or callable
-            # If callable, call it with args
-            if callable(item):
-                # This is a simplified case; in practice we'd need args
-                validated = item()
-            else:
-                validated = item
+            validated = item
 
         self._call_count += 1
         self._calls.append({"purpose": purpose, "system": system, "user": user, "schema": schema_model})

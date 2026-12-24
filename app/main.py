@@ -144,12 +144,32 @@ def api_probe(request: Request, svc: Service = Depends(get_service)) -> dict[str
     return svc.probe(ws_id)
 
 
+@app.get("/api/runs/latest")
+def api_latest_run(
+    request: Request, svc: Service = Depends(get_service)
+) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    return {"run": svc.latest_run(ws_id)}
+
+
 @app.get("/api/runs/{run_id}")
 def api_run(run_id: str, request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
     return svc.get_run(ws_id, run_id)
+
+
+@app.get("/api/sources/{doc_id}/pages/{page}")
+def api_source_page(
+    doc_id: str, page: int, request: Request, svc: Service = Depends(get_service)
+) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    return svc.page_text(ws_id, doc_id, page)
 
 
 @app.post("/api/upload")

@@ -42,6 +42,38 @@ PROBE = {
     },
 }
 
+SUMMARY = {
+    "text": (
+        "This course covers asymptotic analysis, sorting and quicksort, binary search trees "
+        "and AVL trees, and graph algorithms including shortest paths and Dijkstra's algorithm."
+    ),
+    "citations": [
+        {
+            "doc_id": "doc_demo_asymptotics",
+            "page": 1,
+            "quote": (
+                "Asymptotic analysis focuses on how the running time or memory usage behaves "
+                "as the input size n grows without bound."
+            ),
+        },
+        {
+            "doc_id": "doc_demo_sorting",
+            "page": 1,
+            "quote": "Insertion sort builds a sorted prefix of the array one element at a time.",
+        },
+        {
+            "doc_id": "doc_demo_trees",
+            "page": 1,
+            "quote": "A binary search tree is a binary tree in which every node stores a key.",
+        },
+        {
+            "doc_id": "doc_demo_graphs",
+            "page": 4,
+            "quote": "Dijkstra's algorithm requires all edge weights to be non-negative.",
+        },
+    ],
+}
+
 
 def parse_pages(markdown: str) -> list[list[str]]:
     """Split markdown into exactly four pages of cleaned text lines."""
@@ -168,11 +200,22 @@ def main() -> None:
     if normalize_text(PROBE["citation"]["quote"]) not in normalize_text(probe_page):
         raise ValueError("Probe quote missing from doc_demo_graphs page 4 after PDF extraction")
 
+    for citation in SUMMARY["citations"]:
+        summary_doc = next(d for d in documents if d["id"] == citation["doc_id"])
+        summary_page = next(
+            p["text"] for p in summary_doc["pages"] if p["page_number"] == citation["page"]
+        )
+        if normalize_text(citation["quote"]) not in normalize_text(summary_page):
+            raise ValueError(
+                f"Summary quote missing from {citation['doc_id']} page {citation['page']}"
+            )
+
     bundle = {
         "course": {"title": "CS 210: Algorithms & Data Structures", "is_demo": True},
         "documents": documents,
         "topics": TOPICS,
         "probe": PROBE,
+        "summary": SUMMARY,
         "retrieval": "fts5_only",
     }
     out_path = settings.SEED_DIR / "demo_course.json"

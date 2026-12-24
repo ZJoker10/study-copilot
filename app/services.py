@@ -13,7 +13,7 @@ from typing import Any, Callable
 from app.agents import planner, retrieval, verifier
 from app.agents import quiz as quiz_agent
 from app.config import Settings
-from app.contracts import Citation, GroundedAnswer, QuestionDraft, RubricCriterion, TopicList
+from app.contracts import Citation, GroundedAnswer, QuestionDraft, RubricCriterion, UploadOverview
 from app.db import Database
 from app.llm.base import (
     BaseLLM,
@@ -33,7 +33,7 @@ from app.pdfutil import (
     PDFUnreadable,
     extract_pdf,
 )
-from app.prompts import SYSTEM_TOPICS
+from app.prompts import SYSTEM_OVERVIEW
 from app.textutil import chunk_page_text, document_display_label, wrap_source
 
 QUOTA_MESSAGE = (
@@ -147,14 +147,16 @@ def extract_topics_from_pages(pages: list[str]) -> list[str]:
             seen.add(key)
             target.append(name)
 
-    for page in pages[:3]:
-        for line in page.splitlines()[:80]:
+    for page in pages:
+        for line in page.splitlines()[:160]:
             raw = " ".join(line.split()).strip()
             if not raw or not _EXPLICIT_HEADING_RE.match(raw):
                 continue
             candidate = _clean_topic_name(raw)
             if candidate and _looks_like_heading(candidate):
                 add(explicit, candidate)
+                if len(explicit) == 8:
+                    return explicit
     if explicit:
         return explicit[:8]
 
@@ -293,6 +295,7 @@ class Service:
                 (workspace_id,),
             ).fetchone()
             if existing:
+                self._ensure_demo_summary(int(existing["id"]), bundle)
                 return existing["id"]
             conn.execute("BEGIN IMMEDIATE")
             cur = conn.execute(
@@ -315,6 +318,7 @@ class Service:
         finally:
             conn.close()
         planner.replan(self.db, course_id, "initial", exam)
+        self._ensure_demo_summary(course_id, bundle)
         return course_id
 
     def reset_demo(self, workspace_id: int) -> int:
@@ -519,6 +523,7 @@ class Service:
                 "documents": docs,
                 "topics": topics,
                 "examples": examples,
+                "summary": self._get_course_summary(course_id),
                 "mastery": [dict(r) for r in mastery_rows],
                 "plan": plan_data,
                 "questions": questions,
@@ -599,6 +604,40 @@ class Service:
         finally:
             conn.close()
 
+    def latest_run(self, workspace_id: int) -> dict[str, Any] | None:
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT id FROM runs WHERE workspace_id = ? ORDER BY rowid DESC LIMIT 1",
+                (workspace_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        return self.get_run(workspace_id, row["id"]) if row else None
+
+    def page_text(self, workspace_id: int, doc_id: str, page: int) -> dict[str, Any]:
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT d.title, d.filename, d.is_demo, d.page_count, p.text "
+                "FROM documents d JOIN pages p ON p.document_id = d.id "
+                "WHERE d.id = ? AND p.page_number = ? AND EXISTS ("
+                "SELECT 1 FROM course_documents cd JOIN courses c ON c.id = cd.course_id "
+                "WHERE cd.document_id = d.id AND c.workspace_id = ?)",
+                (doc_id, page, workspace_id),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row:
+            raise AppError(404, "NOT_FOUND", "Source page not found.")
+        return {
+            "doc_id": doc_id,
+            "page": page,
+            "page_count": row["page_count"],
+            "label": document_display_label(row["title"], row["filename"], bool(row["is_demo"])),
+            "text": row["text"],
+        }
+
     def _execute(
         self, workspace_id: int, course_id: int, kind: str,
         work: Callable[[str, Callable], dict[str, Any]],
@@ -644,6 +683,8 @@ class Service:
                     LLMUnavailable("LLM_PROVIDER has no API key configured.")
                 )
             result = work(run_id, emit)
+            if isinstance(result, dict) and isinstance(result.get("issues"), list):
+                result["issues"] = humanize(result["issues"])
             result["run_id"] = run_id
             result["cached"] = False
             self._finish_run(run_id, "succeeded", result)
@@ -700,23 +741,27 @@ class Service:
         finally:
             conn.close()
 
-    def _derive_upload_topics(self, filename: str, pages: list[str]) -> tuple[list[str], str]:
-        """Return topics for an uploaded PDF: headings first, else at most one LLM call."""
+    def _choose_upload_topics(
+        self, filename: str, pages: list[str], overview: UploadOverview | None
+    ) -> tuple[list[str], str]:
+        """Prefer several deterministic headings; fall back to one LLM overview or filename."""
         headings = extract_topics_from_pages(pages)
+        if len(headings) >= 2:
+            return headings, "headings"
+        if overview and overview.topics:
+            return list(overview.topics), "llm"
         if headings:
             return headings, "headings"
-        if self.settings.llm_configured:
-            try:
-                excerpt = "\n\n".join(pages[:2])[:6000]
-                user = f"FILENAME: {filename}\nSOURCES:\n{wrap_source('upload', 1, excerpt)}"
-                result = self.llm.generate_structured(
-                    "topics", SYSTEM_TOPICS, user, TopicList
-                )
-                if result.parsed.topics:
-                    return list(result.parsed.topics), "llm"
-            except (LLMError, ValueError):
-                pass
         return [topic_from_filename(filename)], "filename"
+
+    def _clear_course_summary(self, course_id: int) -> None:
+        conn = self.db.connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DELETE FROM course_summaries WHERE course_id = ?", (course_id,))
+            conn.commit()
+        finally:
+            conn.close()
 
     def _doc_signature(self, course_id: int) -> tuple[str, ...]:
         conn = self.db.connect()
@@ -734,6 +779,141 @@ class Service:
     def _invalidate_course_cache(self, course_id: int) -> None:
         self._demo_cache.clear()
 
+    # ---- Course summary cache ------------------------------------------------
+
+    def _store_course_summary(
+        self, course_id: int, text: str, citations: list[Citation], verified: bool
+    ) -> None:
+        conn = self.db.connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "INSERT INTO course_summaries (course_id, summary, citations_json, doc_signature, "
+                "verified, created_at) VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(course_id) DO UPDATE SET summary = excluded.summary, "
+                "citations_json = excluded.citations_json, doc_signature = excluded.doc_signature, "
+                "verified = excluded.verified, created_at = excluded.created_at",
+                (
+                    course_id,
+                    text,
+                    json.dumps([c.model_dump() for c in citations]),
+                    "|".join(self._doc_signature(course_id)),
+                    int(verified),
+                    self.db.utcnow(),
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _ensure_demo_summary(self, course_id: int, bundle: dict[str, Any]) -> None:
+        summary = bundle.get("summary")
+        if not isinstance(summary, dict):
+            return
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT doc_signature, verified FROM course_summaries WHERE course_id = ?",
+                (course_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        current_sig = "|".join(self._doc_signature(course_id))
+        if row and row["doc_signature"] == current_sig and row["verified"]:
+            return
+        text = str(summary.get("text", ""))
+        citations = [Citation(**c) for c in summary.get("citations", [])]
+        ok, _ = verifier.verify_summary(self.db, text, citations)
+        self._store_course_summary(course_id, text, citations, ok)
+
+    def _get_course_summary(self, course_id: int) -> dict[str, Any] | None:
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT summary, citations_json, doc_signature, verified "
+                "FROM course_summaries WHERE course_id = ?",
+                (course_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        if not row or not row["verified"]:
+            return None
+        if row["doc_signature"] != "|".join(self._doc_signature(course_id)):
+            return None
+        return {
+            "text": row["summary"],
+            "citations": json.loads(row["citations_json"] or "[]"),
+            "verified": True,
+        }
+
+    def _generate_overview(
+        self, filename: str, course_id: int, new_doc_id: str, new_pages: list[str]
+    ) -> UploadOverview | None:
+        """At most one LLM call per upload for a course summary and optional topics.
+
+        Citations must use the real document IDs and page numbers so the summary can be
+        verified deterministically against the stored pages.
+        """
+        if not self.settings.llm_configured:
+            return None
+        source_blocks = self._overview_source_blocks(course_id, new_doc_id, new_pages)
+        if not source_blocks:
+            return None
+        user = f"FILENAME: {filename}\nSOURCES:\n" + "\n\n".join(source_blocks)
+        try:
+            result = self.llm.generate_structured(
+                "overview", SYSTEM_OVERVIEW, user, UploadOverview
+            )
+            return result.parsed if isinstance(result.parsed, UploadOverview) else None
+        except (LLMError, ValueError):
+            return None
+
+    def _overview_source_blocks(
+        self, course_id: int, new_doc_id: str, new_pages: list[str], limit: int = 6000
+    ) -> list[str]:
+        blocks: list[str] = []
+        used = 0
+        conn = self.db.connect()
+        try:
+            rows = conn.execute(
+                "SELECT p.document_id, p.page_number, p.text FROM pages p "
+                "JOIN course_documents cd ON cd.document_id = p.document_id "
+                "WHERE cd.course_id = ? ORDER BY cd.document_id, p.page_number",
+                (course_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+        for row in rows:
+            text = row["text"][:2500]
+            block = wrap_source(row["document_id"], row["page_number"], text)
+            if used + len(block) > limit:
+                break
+            blocks.append(block)
+            used += len(block)
+        for page_number, page_text in enumerate(new_pages[:2], start=1):
+            if not page_text.strip():
+                continue
+            text = page_text[:3000]
+            block = wrap_source(new_doc_id, page_number, text)
+            if used + len(block) > limit and blocks:
+                break
+            blocks.append(block)
+            used += len(block)
+        return blocks
+
+    def _pages_to_read(self, chunks: list[dict[str, Any]], limit: int = 4) -> list[dict[str, Any]]:
+        seen: set[tuple[str, int]] = set()
+        pages: list[dict[str, Any]] = []
+        for chunk in chunks:
+            key = (str(chunk["doc_id"]), int(chunk["page_number"]))
+            if key in seen:
+                continue
+            seen.add(key)
+            pages.append({"doc_id": key[0], "page": key[1]})
+            if len(pages) == limit:
+                break
+        return pages
+
     # ---- Workflows -----------------------------------------------------------
 
     def ask(self, workspace_id: int, question: str) -> dict[str, Any]:
@@ -747,7 +927,15 @@ class Service:
             emit("Retrieval", "Orchestrator", "fts5_search", "ok",
                  (time.monotonic() - t0) * 1000, f"{len(chunks)} chunks", {"sources": [c["doc_id"] for c in chunks]})
             if not context:
-                return {"answerable": False, "answer": "I cannot find the answer in the provided sources.", "citations": []}
+                return {
+                    "answerable": False,
+                    "answer": None,
+                    "withheld": True,
+                    "reason": "no_matching_notes",
+                    "issues": [],
+                    "pages_to_read": [],
+                }
+            pages_to_read = self._pages_to_read(chunks)
             t1 = time.monotonic()
             answer = retrieval.draft_answer(self.llm, question, context)
             emit("Retrieval", "Retrieval", "draft_answer", "ok", (time.monotonic() - t1) * 1000, "answer generated")
@@ -766,12 +954,36 @@ class Service:
                 if ok2:
                     answer = repaired
                 else:
-                    return {"answerable": False, "answer": None, "withheld": True, "issues": issues2}
+                    return {
+                        "answerable": False,
+                        "answer": None,
+                        "withheld": True,
+                        "reason": "verification_failed",
+                        "issues": issues2,
+                        "pages_to_read": pages_to_read,
+                    }
             elif not ok:
-                return {"answerable": False, "answer": None, "withheld": True, "issues": issues}
+                return {
+                    "answerable": False,
+                    "answer": None,
+                    "withheld": True,
+                    "reason": "verification_failed",
+                    "issues": issues,
+                    "pages_to_read": pages_to_read,
+                }
+            if not answer.answerable:
+                return {
+                    "answerable": False,
+                    "answer": None,
+                    "withheld": True,
+                    "reason": "not_answerable",
+                    "issues": [],
+                    "pages_to_read": pages_to_read,
+                }
             return {
-                "answerable": answer.answerable,
+                "answerable": True,
                 "answer": answer.answer,
+                "withheld": False,
                 "citations": [c.model_dump() for c in answer.citations],
             }
 
@@ -1024,7 +1236,6 @@ class Service:
         except PDFUnreadable as e:
             raise AppError(400, "PDF_UNREADABLE", str(e)) from e
 
-        topics, topics_source = self._derive_upload_topics(filename, pages)
         created_course = False
         if course["is_demo"]:
             # Never add user files to the read-only demo course.
@@ -1033,6 +1244,8 @@ class Service:
             created_course = True
 
         doc_id = "doc_" + secrets.token_hex(8)
+        overview = self._generate_overview(filename, course_id, doc_id, pages)
+        topics, topics_source = self._choose_upload_topics(filename, pages, overview)
         storage = self.settings.DATA_DIR / "uploads" / f"{doc_id}.pdf"
         storage.write_bytes(data)
         conn = self.db.connect()
@@ -1081,6 +1294,15 @@ class Service:
         finally:
             conn.close()
         self._invalidate_course_cache(course_id)
+        self._clear_course_summary(course_id)
+        summary_verified = False
+        if overview is not None:
+            summary_verified, _ = verifier.verify_summary(
+                self.db, overview.summary, overview.citations
+            )
+            self._store_course_summary(
+                course_id, overview.summary, overview.citations, summary_verified
+            )
         plan_result = planner.replan(self.db, course_id, "upload")
         return {
             "document_id": doc_id,
@@ -1090,5 +1312,6 @@ class Service:
             "created_course": created_course,
             "topics": added_topics,
             "topics_source": topics_source,
+            "summary_verified": summary_verified,
             "plan_version": plan_result["version"],
         }

@@ -132,6 +132,16 @@ CREATE TABLE IF NOT EXISTS mastery (
     FOREIGN KEY (topic) REFERENCES topics(id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS course_summaries (
+    course_id INTEGER PRIMARY KEY,
+    summary TEXT NOT NULL,
+    citations_json TEXT NOT NULL,
+    doc_signature TEXT NOT NULL,
+    verified INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS plan_versions (
     id INTEGER PRIMARY KEY,
     course_id INTEGER NOT NULL,

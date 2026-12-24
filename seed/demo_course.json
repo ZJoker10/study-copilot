@@ -3,6 +3,31 @@
     "title": "CS 210: Algorithms & Data Structures",
     "is_demo": true
   },
+  "summary": {
+    "text": "This course covers asymptotic analysis, sorting and quicksort, binary search trees and AVL trees, and graph algorithms including shortest paths and Dijkstra's algorithm.",
+    "citations": [
+      {
+        "doc_id": "doc_demo_asymptotics",
+        "page": 1,
+        "quote": "Asymptotic analysis focuses on how the running time or memory usage behaves as the input size n grows without bound."
+      },
+      {
+        "doc_id": "doc_demo_sorting",
+        "page": 1,
+        "quote": "Insertion sort builds a sorted prefix of the array one element at a time."
+      },
+      {
+        "doc_id": "doc_demo_trees",
+        "page": 1,
+        "quote": "A binary search tree is a binary tree in which every node stores a key."
+      },
+      {
+        "doc_id": "doc_demo_graphs",
+        "page": 4,
+        "quote": "Dijkstra's algorithm requires all edge weights to be non-negative."
+      }
+    ]
+  },
   "documents": [
     {
       "id": "doc_demo_asymptotics",
