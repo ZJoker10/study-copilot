@@ -4,35 +4,26 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+BASE_DIR = Path(__file__).resolve().parent.parent
 
-def _env_str(name: str, default: str) -> str:
+
+def env_str(name: str, default: str) -> str:
     return os.environ.get(name, default)
 
 
-def _env_float(name: str, default: float) -> float:
-    val = os.environ.get(name)
-    if val is None:
-        return default
-    return float(val)
+def env_int(name: str, default: int) -> int:
+    return int(os.environ.get(name, str(default)))
 
 
-def _env_int(name: str, default: int) -> int:
-    val = os.environ.get(name)
-    if val is None:
-        return default
-    return int(val)
+def env_float(name: str, default: float) -> float:
+    return float(os.environ.get(name, str(default)))
 
 
-def _env_bool(name: str, default: bool) -> bool:
+def env_bool(name: str, default: bool) -> bool:
     val = os.environ.get(name)
     if val is None:
         return default
     return val.lower() in ("1", "true", "yes", "y")
-
-
-def _path_env(name: str, default: str) -> Path:
-    p = os.environ.get(name, default)
-    return Path(p)
 
 
 @dataclass
@@ -40,74 +31,91 @@ class Settings:
     """Environment-driven settings for the study copilot."""
 
     # LLM settings
-    LLM_PROVIDER: str = "gemini"
-    GEMINI_API_KEY: str = _env_str("GEMINI_API_KEY", "")
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
-    GEMINI_EMBEDDING_MODEL: str = "gemini-embedding-001"
-    EMBEDDING_DIM: int = 768
-    VERIFY_MAX_ATTEMPTS: int = 2
-    LLM_MAX_RETRIES: int = 2
-    LLM_TIMEOUT_S: float = 30.0
-    LLM_CONNECT_TIMEOUT_S: float = 5.0
-    LLM_RETRY_BASE_S: float = 0.8
-    LLM_RETRY_CAP_S: float = 10.0
-    RUN_DEADLINE_S: float = 120.0
-    LLM_MAX_OUTPUT_TOKENS: int = 4096
-    MAX_UPLOAD_BYTES: int = 10485760
-    MAX_PDF_PAGES: int = 40
-    MAX_DOCS_PER_COURSE: int = 5
-    MAX_QUESTION_CHARS: int = 500
-    MAX_ANSWER_CHARS: int = 2000
-    MAX_WORKERS: int = 2
-    QUIZ_DEFAULT_QUESTIONS: int = 4
-    QUIZ_MIN_QUESTIONS: int = 2
-    RATE_RUNS_PER_MIN_WORKSPACE: int = 8
-    RATE_RUNS_PER_MIN_IP: int = 20
-    RATE_UPLOADS_PER_10MIN_IP: int = 3
+    LLM_PROVIDER: str = field(default_factory=lambda: env_str("LLM_PROVIDER", "groq"))
+    GROQ_API_KEY: str = field(default_factory=lambda: env_str("GROQ_API_KEY", ""))
+    GROQ_MODEL: str = field(default_factory=lambda: env_str("GROQ_MODEL", "openai/gpt-oss-120b"))
+    GROQ_BASE_URL: str = field(
+        default_factory=lambda: env_str("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+    )
+    GEMINI_API_KEY: str = field(default_factory=lambda: env_str("GEMINI_API_KEY", ""))
+    GEMINI_MODEL: str = field(
+        default_factory=lambda: env_str("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    )
+    GEMINI_EMBEDDING_MODEL: str = field(
+        default_factory=lambda: env_str("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
+    )
+    EMBEDDING_DIM: int = field(default_factory=lambda: env_int("EMBEDDING_DIM", 768))
+    VERIFY_MAX_ATTEMPTS: int = field(default_factory=lambda: env_int("VERIFY_MAX_ATTEMPTS", 2))
+    LLM_MAX_RETRIES: int = field(default_factory=lambda: env_int("LLM_MAX_RETRIES", 2))
+    LLM_TIMEOUT_S: float = field(default_factory=lambda: env_float("LLM_TIMEOUT_S", 30.0))
+    LLM_CONNECT_TIMEOUT_S: float = field(
+        default_factory=lambda: env_float("LLM_CONNECT_TIMEOUT_S", 5.0)
+    )
+    LLM_RETRY_BASE_S: float = field(default_factory=lambda: env_float("LLM_RETRY_BASE_S", 0.8))
+    LLM_RETRY_CAP_S: float = field(default_factory=lambda: env_float("LLM_RETRY_CAP_S", 10.0))
+    RUN_DEADLINE_S: float = field(default_factory=lambda: env_float("RUN_DEADLINE_S", 120.0))
+    LLM_MAX_OUTPUT_TOKENS: int = field(
+        default_factory=lambda: env_int("LLM_MAX_OUTPUT_TOKENS", 4096)
+    )
+    MAX_UPLOAD_BYTES: int = field(default_factory=lambda: env_int("MAX_UPLOAD_BYTES", 10485760))
+    MAX_PDF_PAGES: int = field(default_factory=lambda: env_int("MAX_PDF_PAGES", 40))
+    MAX_DOCS_PER_COURSE: int = field(default_factory=lambda: env_int("MAX_DOCS_PER_COURSE", 5))
+    MAX_QUESTION_CHARS: int = field(default_factory=lambda: env_int("MAX_QUESTION_CHARS", 500))
+    MAX_ANSWER_CHARS: int = field(default_factory=lambda: env_int("MAX_ANSWER_CHARS", 2000))
+    MAX_WORKERS: int = field(default_factory=lambda: env_int("MAX_WORKERS", 2))
+    QUIZ_DEFAULT_QUESTIONS: int = field(
+        default_factory=lambda: env_int("QUIZ_DEFAULT_QUESTIONS", 4)
+    )
+    QUIZ_MIN_QUESTIONS: int = field(default_factory=lambda: env_int("QUIZ_MIN_QUESTIONS", 2))
+    RATE_RUNS_PER_MIN_WORKSPACE: int = field(
+        default_factory=lambda: env_int("RATE_RUNS_PER_MIN_WORKSPACE", 8)
+    )
+    RATE_RUNS_PER_MIN_IP: int = field(default_factory=lambda: env_int("RATE_RUNS_PER_MIN_IP", 20))
+    RATE_UPLOADS_PER_10MIN_IP: int = field(
+        default_factory=lambda: env_int("RATE_UPLOADS_PER_10MIN_IP", 3)
+    )
 
     # Path settings
-    DATA_DIR: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent / "data")
-    SEED_DIR: Path = field(default_factory=lambda: Path(__file__).resolve().parent.parent / "seed")
-    COOKIE_SECURE: bool = False
-    TRUST_PROXY: bool = True
-    LOG_LEVEL: str = "INFO"
-    DEMO_DAYS_UNTIL_EXAM: float = 10.0
+    DATA_DIR: Path = field(default_factory=lambda: Path(env_str("DATA_DIR", str(BASE_DIR / "data"))))
+    SEED_DIR: Path = field(default_factory=lambda: Path(env_str("SEED_DIR", str(BASE_DIR / "seed"))))
+    COOKIE_SECURE: bool = field(default_factory=lambda: env_bool("COOKIE_SECURE", False))
+    TRUST_PROXY: bool = field(default_factory=lambda: env_bool("TRUST_PROXY", True))
+    LOG_LEVEL: str = field(default_factory=lambda: env_str("LOG_LEVEL", "INFO"))
+    DEMO_DAYS_UNTIL_EXAM: float = field(
+        default_factory=lambda: env_float("DEMO_DAYS_UNTIL_EXAM", 10.0)
+    )
 
     # Version
     APP_VERSION: str = "1.0.0"
 
     def __post_init__(self) -> None:
+        self.DATA_DIR = Path(self.DATA_DIR)
+        self.SEED_DIR = Path(self.SEED_DIR)
         try:
             self.DATA_DIR.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
-        try:
             (self.DATA_DIR / "uploads").mkdir(parents=True, exist_ok=True)
         except OSError:
             pass
 
-    # Derived properties
     @property
     def db_path(self) -> Path:
         return self.DATA_DIR / "db.sqlite3"
 
     @property
     def demo_bundle_path(self) -> Path:
-        return self.SEED_DIR / "demo_bundle.zip" if self.SEED_DIR.exists() else Path()
+        return self.SEED_DIR / "demo_course.json"
 
     @property
     def llm_configured(self) -> bool:
-        return bool(self.GEMINI_API_KEY) and self.LLM_PROVIDER == "gemini"
+        provider = self.LLM_PROVIDER.lower().strip()
+        if provider == "groq":
+            return bool(self.GROQ_API_KEY)
+        if provider == "gemini":
+            return bool(self.GEMINI_API_KEY)
+        return provider == "fake"
 
-    # Constructor overrides for tests
     def override(self, **kwargs) -> "Settings":
         """Return a new Settings instance with the given overrides."""
-        new_kwargs = dict(kwargs)
-        # Ensure paths are re-created
-        if "DATA_DIR" in new_kwargs:
-            new_kwargs["DATA_DIR"] = Path(new_kwargs["DATA_DIR"])
-        if "SEED_DIR" in new_kwargs:
-            new_kwargs["SEED_DIR"] = Path(new_kwargs["SEED_DIR"])
-        merged = {k: v for k, v in self.__dict__.items() if k not in new_kwargs}
-        merged.update(new_kwargs)
+        merged = {k: v for k, v in self.__dict__.items() if k not in kwargs}
+        merged.update(kwargs)
         return Settings(**merged)
