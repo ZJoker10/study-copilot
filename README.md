@@ -1,18 +1,39 @@
 # Study Copilot
 
-A multi-agent exam-prep app built for the Zyrelyx Global AI Hackathon. Upload PDFs, ask grounded questions, take verified quizzes, and get a study plan that explains why it changed. Every answer, quiz question, and grade passes through a Verifier that checks cited verbatim quotes against cited pages before anything is shown or saved.
+A multi-agent exam-prep app that answers questions from your PDFs only after verifying cited quotes, generates graded quizzes, and adapts your study plan to what you got wrong.
+
+**[Try the live app → https://study-copilot-xd5s.onrender.com/](https://study-copilot-xd5s.onrender.com/)**
+
+On Render's free tier the service spins down after inactivity, so the first load can take about a minute.
+
+[![CI](https://github.com/ZJoker10/study-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/ZJoker10/study-copilot/actions/workflows/ci.yml)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
+## The Verifier in action
+
+The screenshot below shows a real Ask run on the live app: the first answer is **rejected** by the Verifier because a cited quote is not found verbatim on the cited page, the Retrieval step repairs it once, and the second check passes (`supported`). The Agent Trace panel on the right shows each handoff and latency.
+
+![Agent trace showing the Verifier rejecting an answer, repairing it, and marking the result supported](docs/verifier-reject-repair.png)
+
+## The problem, and what is different
+
+Uploading lecture PDFs to a generic chat assistant gives fluent answers with no guarantee that a claim is actually in the notes, and study schedules that never react to what you missed. Study Copilot adds two safeguards:
+
+- **Verified citations.** Every answer, quiz question, and grade must include a `doc_id`, page number, and verbatim quote that exists on that page. The Verifier checks quotes deterministically before any LLM judge runs. When verification fails, answers are withheld, quiz questions are dropped, and grades are not saved. One repair attempt is allowed (`VERIFY_MAX_ATTEMPTS=2`).
+- **A plan that adapts to quiz mistakes.** Graded answers update topic mastery in SQLite, and the deterministic Planner writes a new plan version with a diff and a plain-English reason explaining which topics gained or lost minutes after the quiz.
 
 ## Architecture
 
 ```mermaid
 graph TD
-    UI["Static three-panel UI (HTML/CSS/JS)"] --> API["FastAPI API and workspace cookie"]
-    API --> ORCH["Orchestrator / Services"]
-    ORCH --> RET["Retrieval agent (SQLite FTS5 BM25)"]
-    ORCH --> QZ["Quiz agent (draft, repair, grade)"]
-    ORCH --> VER["Verifier agent (verbatim quote + LLM judge)"]
-    ORCH --> PLN["Planner agent (deterministic schedule + diff)"]
-    RET --> DB[("SQLite WAL + FTS5 + trace_events")]
+    UI["Static three-panel UI (HTML/CSS/JS)"] --> API["FastAPI app/main.py"]
+    API --> ORCH["Orchestrator: app/services.py"]
+    ORCH --> RET["Retrieval agent"]
+    ORCH --> QZ["Quiz agent"]
+    ORCH --> VER["Verifier agent"]
+    ORCH --> PLN["Planner agent"]
+    RET --> DB[("SQLite WAL + FTS5 index")]
     QZ --> LLM["LLM gateway: Groq / Gemini / Fake"]
     VER --> LLM
     QZ --> DB
@@ -33,33 +54,56 @@ graph TD
     legend Note over UI,SEED: Primary = agents | Gateway = API/LLM | DataLayer = SQLite/seed | External = browser
 ```
 
-## Agents
-
-| Agent | Responsibility |
+| Agent | What it does |
 |---|---|
-| **Retrieval** | FTS5 BM25 keyword search over page-aware chunks, LIKE fallback, course isolation, wraps excerpts as untrusted source data. No embeddings API dependency. |
-| **Quiz** | Drafts grounded questions with rubrics and citations, repairs a single rejected question/grade, grades answers via structured JSON output. |
-| **Verifier** | Deterministic normalized verbatim-quote-on-page check first (no LLM call when it fails), then fresh-context LLM judge. Enforces rubric arithmetic. One repair attempt max (`VERIFY_MAX_ATTEMPTS=2`): failed answers are withheld, failed questions dropped, failed grades are never saved and the plan is unchanged. |
-| **Planner** | Pure deterministic Python: mastery-weighted largest-remainder minute allocation over up to 14 days, deterministic diff and "why it changed" explanation, transactional replan. |
-| **Orchestrator** | Workspace cookie, demo seed restore, rate limits, run/trace persistence, quota and error mapping, demo-result cache. |
+| **Retrieval** (`app/agents/retrieval.py`) | FTS5 BM25 keyword search over page-aware chunks with a LIKE fallback, course isolation, and untrusted-source wrapping. No embeddings API. |
+| **Quiz** (`app/agents/quiz.py`) | Drafts and repairs grounded quiz questions with rubrics and citations; grades and repairs student answers using Pydantic-validated JSON output. |
+| **Verifier** (`app/agents/verifier.py`) | Normalized verbatim quote-on-page check and rubric arithmetic first, then a fresh-context LLM judge. Skips the LLM when deterministic checks fail. |
+| **Planner** (`app/agents/planner.py`) | Pure Python mastery-weighted, largest-remainder allocation over up to 14 days, deterministic plan diff, "why it changed" text, and transactional replan. |
+| **Orchestrator** (`app/services.py`) | Anonymous workspace cookie, demo seed restore, run and trace persistence, rate limits, demo-result cache, and friendly quota/error mapping. |
 
-## Local run
+## Try it in 2 minutes
+
+1. Open the [live app](https://study-copilot-xd5s.onrender.com/). The preloaded **CS 210: Algorithms & Data Structures** demo course (four original lecture PDFs, exam date 10 days ahead) loads automatically.
+2. In the **Ask** tab, enter `Why can't Dijkstra's algorithm handle negative edge weights?`, then click the citation to see the quoted passage from the lecture. Watch the Agent Trace panel for the handoffs and latencies.
+3. Open the **Quiz** tab, generate a quiz, and submit an answer. A verified grade saves to the database and creates a new plan version.
+4. Open the **Plan** tab to see the day-by-day schedule and the reason the plan changed after grading.
+5. Open **Verifier probe** to run a deliberately false claim citing a real sentence through the same pipeline; the fact-checker rejects it. Use **Reset demo** to restore the starting state.
+
+## Run locally
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp .env.example .env   # set GROQ_API_KEY (or GEMINI_API_KEY + LLM_PROVIDER=gemini)
+cp .env.example .env          # set GROQ_API_KEY (or GEMINI_API_KEY with LLM_PROVIDER=gemini)
 .venv/bin/python scripts/build_demo_course.py
 env -u PYTHONPATH .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Open `http://localhost:8000`. Health check: `GET /health` or `GET /healthz`.
+Open `http://localhost:8000`; health check at `/healthz`. Unset `PYTHONPATH` locally so inherited ROS2 Jazzy paths do not load `launch_testing` pytest plugins.
 
-> Unset `PYTHONPATH` when testing locally: inherited ROS2 Jazzy paths load `launch_testing` pytest plugins that require `yaml`.
+### Environment variables
 
-## Environment variables
+See `.env.example` for the full list. Main ones: `LLM_PROVIDER` (`groq`, `gemini`, or `fake`), `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-120b`), `GEMINI_API_KEY`, `VERIFY_MAX_ATTEMPTS=2`, `DEMO_DAYS_UNTIL_EXAM=10`, `COOKIE_SECURE=false`, `TRUST_PROXY=true`, `DATA_DIR`, `SEED_DIR`.
 
-See `.env.example`. Key values: `LLM_PROVIDER` (`groq` default, `gemini`, or `fake`), `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-120b`), `GEMINI_API_KEY`, `VERIFY_MAX_ATTEMPTS=2`, `DEMO_DAYS_UNTIL_EXAM=10`, `COOKIE_SECURE=false`, `TRUST_PROXY=true`.
+### Tests
+
+```bash
+env -u PYTHONPATH .venv/bin/python -m pytest -q
+.venv/bin/ruff check .
+.venv/bin/python scripts/build_demo_course.py
+```
+
+CI (`.github/workflows/ci.yml`) runs `ruff check .` and `python -m pytest -q` on Python 3.12.
+
+## Error handling and known limitations
+
+- **Provider failures** (`LLMTimeout`, `LLMRateLimited`, `LLMUnavailable`, `LLMInvalidOutput`) retry with bounded exponential backoff and map to HTTP 504, 429 (with `Retry-After`), 503, and 502 with clear messages. When the free quota runs out, `QUOTA_EXCEEDED` is shown and cached demo results remain available.
+- **Upload validation**: 10 MB and 40 page limits, `%PDF` magic bytes, encryption, page count, and a 50-character minimum of extractable text; at most 5 documents per course.
+- **Groq free-tier limits**: for `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b`, the [official rate-limits page](https://console.groq.com/docs/rate-limits) lists **10 RPM, 100 RPD, 8K TPM, 200K TPD**. An uncached full demo flow uses roughly 7 LLM requests and 13K tokens, so expect about **12–14 full demo runs per day**; demo-course results are cached per workspace so repeated runs do not call the LLM.
+- **Render free tier uses ephemeral disk**: uploaded PDFs, workspace state, and the SQLite database are wiped on restart or redeploy. The preloaded demo course is restored from `seed/demo_course.json` at startup.
+- **Keyword retrieval only**: FTS5 BM25 matches keywords; there is no semantic or embedding-based search.
+- **Anonymous workspaces**: an HttpOnly cookie isolates each browser workspace, with per-workspace and per-IP rate limits. Do not upload confidential documents to the public deployment.
 
 ## Third-party libraries and models
 
@@ -71,49 +115,9 @@ See `.env.example`. Key values: `LLM_PROVIDER` (`groq` default, `gemini`, or `fa
 | pydantic | 2.14.4 | Validated structured outputs |
 | pypdf | 7.4.2 | PDF text extraction |
 | python-multipart | 0.0.37 | Multipart PDF uploads |
-| reportlab | latest | Demo course PDF generation (dev/build only) |
-| pytest / ruff | dev | Tests and linting |
+| reportlab | unpinned | Demo course PDF generation (build script) |
+| pytest, ruff | dev | Tests and linting |
 
-**Models (remote API, no local weights):**
-- Groq default: `openai/gpt-oss-120b` (supports `strict: true` structured outputs).
-- Gemini alternative: `gemini-3.5-flash-lite` / `gemini-3.1-flash-lite`.
-- `fake` provider for offline deterministic tests.
+**Models (remote APIs only, no local weights):** Groq `openai/gpt-oss-120b` by default (strict JSON schema outputs), Gemini `gemini-3.5-flash-lite` as an env-switchable alternative, and a `fake` provider for offline deterministic tests. No embeddings model or vector database is used.
 
-## Groq FREE tier limits and demo budget
-
-From the official [Groq rate-limits page](https://console.groq.com/docs/rate-limits), FREE plan for `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b`:
-
-- **10 RPM**, **100 RPD**, **8K TPM**, **200K TPD**.
-
-One uncached full demo flow (ask, 4-question quiz, 2 graded answers, integrity probe) uses roughly **7 LLM requests** and **~12,000–14,000 tokens** with compact prompts and six FTS5 keyword chunks.
-
-| Constraint | Limit | Full demo runs/day |
-|---|---|---|
-| Requests | 100 RPD / 7 | **~14** |
-| Tokens | 200,000 TPD / ~13,000 | **~15** |
-| Per-minute request | 10 RPM / 7 | ~1.4 runs/min |
-| Per-minute tokens | 8,000 TPM / ~13,000 | ~0.6 runs/min |
-
-So the **binding constraint is ~12–14 full uncached demo runs per day**, with occasional verifier repairs reducing it slightly. Results for the demo course are cached per workspace, so repeated demo runs after the first consume **zero** LLM requests. When the quota runs out, the app shows a clear message (`QUOTA_EXCEEDED`, HTTP 429 with `Retry-After`) and cached demo answers remain available.
-
-Groq Services Agreement highlights: Cloud Services are governed by the Groq Services Agreement (not the website Terms of Use); Inputs/Outputs are Customer Data, Groq does not train on them unless explicitly permitted, and a zero-data-retention setting is available in the Console; free-tier/Beta services have no warranty and may be changed or discontinued.
-
-## Privacy and safety
-
-- PDF text is treated as **untrusted data**; system prompts forbid following instructions inside source excerpts.
-- `wrap_source` strips literal `</source` markers and escapes angle brackets before wrapping excerpts.
-- Uploads are capped at 10 MB / 40 pages with magic-byte, encryption, scanned-page, and page-count checks.
-- Anonymous workspace via random HttpOnly cookie; no account or login required.
-- SQLite WAL + `busy_timeout` + short transactions for concurrent runs.
-
-## Testing
-
-```bash
-env -u PYTHONPATH .venv/bin/python -m pytest -q
-.venv/bin/ruff check .
-.venv/bin/python scripts/build_demo_course.py
-```
-
-## License and originality
-
-All application code, prompts, and the four CS 210 demo lectures are original work written for this project. Demo material is released under the [MIT License](LICENSE).
+All application code, prompts, and the four CS 210 demo lectures are original work, released under the [MIT License](LICENSE).
