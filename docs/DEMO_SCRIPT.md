@@ -4,43 +4,49 @@ For a timed click-by-click rehearsal sheet with spoken lines and expected screen
 
 ## Setup
 
-1. Open the live URL. The preloaded **CS 210: Algorithms & Data Structures** demo course is restored on startup with four original lecture PDFs and an exam date 10 days out.
-2. Point out the three Y2K windows: `SOURCES.EXE` (left, with the course selector), `WORKSPACE.EXE` (center, with Ask / Quiz / Plan / Test the fact-checker tabs), and `AGENT_TRACE.EXE` (right).
+1. Open https://study-copilot-xd5s.onrender.com/. The preloaded **CS 210: Algorithms & Data Structures** demo course is restored on startup with four original lecture PDFs and an exam date 10 days out. First load can take about a minute on Render's free tier.
+2. Point out the three-pane source notebook: **Sources** on the left (course selector, PDFs, upload, create course), **Study chat** in the middle (verified course summary, three suggested questions, fixed question box at the bottom), and **Study tools** on the right (Quiz, Study plan, Test the fact-checker, How this was checked). On mobile these are three tabs.
+3. Note the calmer Y2K styling: soft 1px borders, pink only for primary actions, pixel font only in the app name.
 
-## 1. Grounded Ask (~35s)
+## 0. Course summary and citations (~20s)
 
-- Ask: **"Why can't Dijkstra's algorithm handle negative edge weights?"** (or click the example chip).
-- `WORKSPACE.EXE` shows the verified answer with clickable, human-readable citations such as **Lecture 4, p. 4**.
-- Click a citation: the `SOURCE_PEEK.EXE` window shows the exact verbatim sentence from that page.
-- `AGENT_TRACE.EXE` shows `Orchestrator → Retrieval` (`fts5_search`), `Retrieval → Retrieval` (`draft_answer`), and `Retrieval → Verifier` (`verify_answer`). Internal document IDs are displayed as lecture names or file names.
-- Do not wait for a natural rejection here; use **Test the fact-checker** for a reliable rejection demo.
+- At the top of **Study chat**, show the short course summary with "Checked against your sources" and numbered citations `[1]`–`[4]`.
+- Hover or tap a citation to preview the quoted sentence; click it to open the source page with the quote highlighted.
 
-## 2. Quiz and Grading (~70s)
+## 1. Grounded Ask (~40s)
 
-- Open the **Quiz** tab, choose 2 or 4 questions, click **Generate quiz**.
-- `AGENT_TRACE.EXE` shows `Retrieval` (`fts5_search`) → `Quiz` (`draft_questions`) → `Verifier` (`verify_questions`); unsupported questions are dropped rather than shown.
-- Answer a question, for example with **"All edge weights must be non-negative."** on the Dijkstra question, and submit.
-- Show the **PASS** stamp, the verified points and feedback, and the new plan version reason line. Rejected grades show **RETRY** and are not saved.
-- Open **Plan** to show `What moved after the quiz:` and the exact minute deltas.
+- Click the suggested question **"Why can't Dijkstra's algorithm handle negative edge weights?"** and submit **Ask my notes**.
+- Study chat shows the verified answer with numbered citations such as **[1] Lecture 4, p. 4** and a **VERIFIED** stamp.
+- Click a citation: the source dialog opens on that page with the verbatim quote highlighted.
+- In **How this was checked**, point to the live status line, then click **Show full timeline** to show the handoffs (`Orchestrator → Retrieval` search, `Retrieval` draft, `Retrieval → Verifier` check).
+- If an answer cannot be confirmed twice, the card says **I couldn't confirm this from your notes** with **Pages to read** and **How to rephrase** — the unverified answer is never shown.
 
-## 3. Plan Tab (~25s)
+## 2. Quiz and grading (~65s)
 
-- Open **Plan** to show the latest plan version and summary, the plain-English "why it changed" reason and minute changes, topic mastery bars, and the day-by-day timeline.
+- In **Study tools → Quiz**, set **Questions** to **2** and click **Generate quiz**. Unsupported questions are dropped rather than shown.
+- Type a wrong answer on purpose (for example **"Any weights work, including negative ones."**) and click **Check my answer**.
+- Point out the large **SCORE 0 / 2**, the **GRADE VERIFIED** stamp, and the scope note **"This checks the grading, not whether your answer was right."**
+- Show **What was missing** and **Where to read**, then click **Next question** (a rejected grade would not be saved and would show RETRY).
+- In **Study plan**, show the new plan version, the plain-English reason, and **What moved after the quiz** with signed minute deltas.
 
-## 4. Test the Fact-Checker (~30s)
+## 3. Study plan (~25s)
 
-- Open **Test the fact-checker** and say clearly that this uses a **deliberately false claim** paired with a real quoted sentence, run through the real pipeline (not a staged natural failure).
+- Show the latest plan version and reason line, topic mastery bars, and the day-by-day timeline.
+
+## 4. Test the fact-checker (~30s)
+
+- In **Study tools → SYSTEM_SCAN.EXE** (or the chat shortcut), say clearly that this uses a **deliberately false claim** paired with a real quoted sentence through the real pipeline (not a staged natural failure).
 - Click **Test the fact-checker**.
-- Show the `REJECTED` stamp (`unsupported`) and the judge's issues; deterministic quote checking passed, so the LLM judge caught the contradiction.
+- Show the **REJECTED** stamp with the judge's issue (`unsupported`): deterministic quote checking passed, so the independent LLM judge caught the contradiction.
+- Open the citation to show the quote is real and highlighted; open **How this was checked → Show full timeline** to see `integrity_probe`.
 
-## 5. Your Own PDFs and Reset (~20s)
+## 5. Your own PDFs and reset (~20s)
 
-- Create a course in the left panel (title + optional exam date), or upload a short text-based PDF while the demo is active: this starts a separate course and leaves the demo untouched.
-- In the demo, the example chips show the three CS 210 questions. In your own course, example chips are built from that course's topics with no extra LLM calls, and they stay hidden until the course has a PDF.
-- Topics are derived from PDF headings, or with one validated LLM topic call per upload when no headings are found. The plan is rebuilt after the upload, and a course with no PDFs shows an upload-first state with Ask/Quiz disabled.
-- Use the course selector to switch back to the demo or between your own courses.
-- Click **Reset demo** to restore the preloaded demo course, switch back to it, and clear the demo result cache. Your own courses stay in the selector.
+- In **Sources**, create a course (title + optional exam date), or upload a text-based PDF while the demo is active: this starts a separate course and leaves the demo untouched.
+- The upload makes at most one LLM call for the checked course summary/topics; the summary is hidden if verification fails. Suggested questions are built from that course's topics with no extra LLM calls.
+- Invalid uploads show a clear error such as "File does not start with %PDF magic bytes."
+- Switch courses with the selector. Click **Reset demo** to restore the preloaded demo course and clear cached demo results; your own courses stay in the selector.
 
-## Quota note
+## Quota and latency note
 
-If the Groq FREE tier quota is exhausted, the app shows a clear `QUOTA_EXCEEDED` message with `Retry-After` and cached demo answers and quizzes remain available. On the FREE tier the budget is ~12–14 full uncached demo runs/day (10 RPM / 100 RPD / 8K TPM / 200K TPD).
+If the Groq FREE tier quota is exhausted, the app shows a clear `QUOTA_EXCEEDED` message with `Retry-After`, and cached demo answers and quizzes remain available. On the FREE tier the budget is ~12–14 full uncached demo runs/day (10 RPM / 100 RPD / 8K TPM / 200K TPD). Uncached answers can take 20–30 seconds when the free-tier model queue is busy; a progress bar is shown while waiting.
