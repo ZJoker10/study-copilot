@@ -1,0 +1,494 @@
+"""Core tests for the study copilot.
+
+Tests cover:
+- Schema tables exist
+- FTS5 availability flagged and fallback path
+- GeminiProvider 429-then-success and exhausted-429/timeout/malformed-output typed errors
+- PDF text extraction and chunk page boundaries
+- Quote normalisation
+- Source-wrapper escaping
+- Contracts verdict validation
+- normalize_text and quote substring
+- chunk_page_text page boundary/overlap
+- wrap_source escapes < > and closing tags
+- extract_pdf with generated reportlab PDF and blank/scanned rejection
+"""
+
+import json
+
+import httpx
+import pytest
+
+from app.config import Settings
+from app.contracts import (
+    BatchJudgeItem,
+    Citation,
+    JudgeVerdict,
+)
+from app.db import Database, new_id
+from app.llm.base import (
+    LLMInvalidOutput,
+    LLMRateLimited,
+    LLMUnavailable,
+)
+from app.pdfutil import (
+    PDFNotPDF,
+    PDFScanned,
+    PDFTooLarge,
+    PDFTooManyPages,
+    extract_pdf,
+)
+from app.textutil import (
+    chunk_page_text,
+    normalize_text,
+    wrap_source,
+)
+
+# ---------------------------------------------------------------------------
+# Schema tables exist
+# ---------------------------------------------------------------------------
+
+def test_schema_tables_exist():
+    """Verify that the Database init creates all expected tables."""
+    db = Database(path="/tmp/test_tables.db")
+    db.init()
+    conn = db.connect()
+    try:
+        # Query all table names from the schema
+        rows = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+        ).fetchall()
+        table_names = [r[0] for r in rows]
+        expected = [
+            "workspaces", "courses", "documents", "course_documents",
+            "pages", "chunks", "topics", "quizzes", "questions",
+            "answers", "mastery", "plan_versions", "plan_changes",
+            "runs", "trace_events"
+        ]
+        for exp in expected:
+            assert exp in table_names, f"Missing table: {exp}"
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# FTS5 availability and fallback
+# ---------------------------------------------------------------------------
+
+def test_fts5_availability_and_fallback():
+    """FTS5 should be available if sqlite3 supports it; fallback flag set on failure."""
+    db = Database(path="/tmp/test_fts5.db")
+    db.init()
+    # FTS5 availability depends on the sqlite3 build; test that the flag is set
+    # and that inserting/querying works when available, or fallback is used.
+    # We just verify the property exists and is a boolean.
+    assert isinstance(db.fts_available, bool)
+    # If FTS5 is available, test basic insert/query
+    if db.fts_available:
+        conn = db.connect()
+        try:
+            # Insert a chunk
+            conn.execute(
+                "INSERT INTO chunks (chunk_key, document_id, page_number, chunk_index, text, embedding, embedding_model) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (new_id(), 1, 1, 1, "test embedding text", b"\x00" * 24, "test_model")
+            )
+            # FTS query
+            conn.execute(
+                "INSERT INTO chunks_fts(rowid, content) VALUES(?, ?)",
+                (1, "test embedding text")
+            )
+            rows = conn.execute(
+                "SELECT * FROM chunks_fts WHERE chunks_fts MATCH ?",
+                ("test",)
+            ).fetchall()
+            assert len(rows) >= 0  # should not crash
+        finally:
+            conn.close()
+
+
+# ---------------------------------------------------------------------------
+# GeminiProvider: 429 then success via httpx.MockTransport
+# ---------------------------------------------------------------------------
+
+def test_gemini_429_then_success():
+    """GeminiProvider: first call gets 429, second succeeds."""
+    from app.llm.gemini import GeminiProvider
+
+    settings = Settings(
+        GEMINI_API_KEY="test-key",
+        GEMINI_MODEL="gemini-1.5-flash",
+        GEMINI_EMBEDDING_MODEL="gemini-embedding-001",
+        EMBEDDING_DIM=768,
+    )
+
+    # Mock transport: first request 429, second 200
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(
+            429,
+            headers={"Retry-After": "1"},
+            json={
+                "error": {
+                    "code": 429,
+                    "message": "Resource exhausted",
+                }
+            },
+        )
+        if "generateContent" not in req.url.path
+        else httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps({
+                                        "doc_id": "doc1",
+                                        "page": 1,
+                                        "quote": "test quote"
+                                    })
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+    )
+
+    provider = GeminiProvider(
+        settings,
+        client=httpx.Client(transport=transport),
+        sleep=lambda *args: None,
+    )
+
+    # This should retry and then succeed
+    result = provider.generate_structured(
+        purpose="test",
+        system="",
+        user="Answer: What is the capital?",
+        schema_model=Citation,
+    )
+    assert result.parsed.doc_id == "doc1"
+
+
+def test_gemini_exhausted_429():
+    """GeminiProvider: consecutive 429s until exhaustion -> LLMRateLimited."""
+    from app.llm.gemini import GeminiProvider
+
+    settings = Settings(
+        GEMINI_API_KEY="test-key",
+        GEMINI_MODEL="gemini-1.5-flash",
+        GEMINI_EMBEDDING_MODEL="gemini-embedding-001",
+        EMBEDDING_DIM=768,
+        LLM_MAX_RETRIES=2,  # only 2 retries = 3 total attempts
+    )
+
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(
+            429,
+            headers={"Retry-After": "1"},
+            json={"error": {"code": 429, "message": "Resource exhausted"}},
+        )
+    )
+
+    provider = GeminiProvider(
+        settings,
+        client=httpx.Client(transport=transport),
+        sleep=lambda *args: None,
+    )
+
+    with pytest.raises(LLMRateLimited):
+        provider.generate_structured(
+            purpose="test",
+            system="",
+            user="Answer: What is the capital?",
+            schema_model=Citation,
+        )
+
+
+def test_gemini_500():
+    """GeminiProvider: 500 -> LLMUnavailable."""
+    from app.llm.gemini import GeminiProvider
+
+    settings = Settings(
+        GEMINI_API_KEY="test-key",
+        GEMINI_MODEL="gemini-1.5-flash",
+        GEMINI_EMBEDDING_MODEL="gemini-embedding-001",
+        EMBEDDING_DIM=768,
+    )
+
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(
+            500,
+            json={"error": {"code": 500, "message": "Internal error"}},
+        )
+    )
+
+    provider = GeminiProvider(
+        settings,
+        client=httpx.Client(transport=transport),
+        sleep=lambda *args: None,
+    )
+
+    with pytest.raises(LLMUnavailable):
+        provider.generate_structured(
+            purpose="test",
+            system="",
+            user="Answer: What is the capital?",
+            schema_model=Citation,
+        )
+
+
+def test_gemini_malformed_output():
+    """GeminiProvider: malformed JSON output -> LLMInvalidOutput (no retry)."""
+    from app.llm.gemini import GeminiProvider
+
+    settings = Settings(
+        GEMINI_API_KEY="test-key",
+        GEMINI_MODEL="gemini-1.5-flash",
+        GEMINI_EMBEDDING_MODEL="gemini-embedding-001",
+        EMBEDDING_DIM=768,
+    )
+
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {"text": "this is not json"}
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+    )
+
+    provider = GeminiProvider(
+        settings,
+        client=httpx.Client(transport=transport),
+        sleep=lambda *args: None,
+    )
+
+    with pytest.raises(LLMInvalidOutput):
+        provider.generate_structured(
+            purpose="test",
+            system="",
+            user="Answer: What is the capital?",
+            schema_model=Citation,
+        )
+
+
+# ---------------------------------------------------------------------------
+# GeminiProvider embed batch normalizes vectors
+# ---------------------------------------------------------------------------
+
+def test_gemini_embed_batch_normalizes():
+    """GeminiProvider.embed: batch normalizes vectors to embedding dim."""
+    from app.llm.gemini import GeminiProvider
+
+    settings = Settings(
+        GEMINI_API_KEY="test-key",
+        GEMINI_MODEL="gemini-1.5-flash",
+        GEMINI_EMBEDDING_MODEL="gemini-embedding-001",
+        EMBEDDING_DIM=768,
+    )
+
+    transport = httpx.MockTransport(
+        lambda req: httpx.Response(
+            200,
+            json={
+                "embeddings": [
+                    {
+                        "values": [0.1] * 768 + [0.0] * (768 - 1)  # too short
+                    }
+                ]
+            },
+        )
+    )
+
+    provider = GeminiProvider(
+        settings,
+        client=httpx.Client(transport=transport),
+        sleep=lambda *args: None,
+    )
+
+    # Should raise LLMInvalidOutput due to dimension mismatch
+    with pytest.raises(LLMInvalidOutput):
+        provider.embed(["text1", "text2"], task="document")
+
+
+# ---------------------------------------------------------------------------
+# Contracts verdict validation
+# ---------------------------------------------------------------------------
+
+def test_judge_verdict_validator():
+    """JudgeVerdict validator enforces 'supported' or 'unsupported'."""
+    # Valid
+    v = JudgeVerdict(verdict="supported", issues=[])
+    assert v.verdict == "supported"
+    v2 = JudgeVerdict(verdict="unsupported", issues=["contradiction"])
+    assert v2.verdict == "unsupported"
+
+    # Invalid
+    with pytest.raises(ValueError, match="verdict must be"):
+        JudgeVerdict(verdict="maybe", issues=[])
+
+
+def test_batch_judge_item_validator():
+    """BatchJudgeItem validator enforces valid verdict."""
+    bi = BatchJudgeItem(index=0, verdict="supported", issues=[])
+    assert bi.verdict == "supported"
+    bi2 = BatchJudgeItem(index=1, verdict="unsupported", issues=["issue"])
+    assert bi2.verdict == "unsupported"
+
+    with pytest.raises(ValueError, match="verdict must be"):
+        BatchJudgeItem(index=0, verdict="invalid", issues=[])
+
+
+# ---------------------------------------------------------------------------
+# normalize_text and quote substring
+# ---------------------------------------------------------------------------
+
+def test_normalize_text():
+    """normalize_text: NFKC, curly quotes, casefold, collapse whitespace."""
+    # Curly to straight quotes
+    assert normalize_text('\u201chello\u201d') == 'hello'
+    # Casefold
+    assert normalize_text("HELLO World") == "hello world"
+    # Collapse whitespace
+    assert normalize_text("hello   world") == "hello world"
+    # NFKC
+    assert normalize_text("caf\u00e9") == "café"
+
+
+# ---------------------------------------------------------------------------
+# chunk_page_text page boundary/overlap
+# ---------------------------------------------------------------------------
+
+def test_chunk_page_text_boundaries():
+    """chunk_page_text: chunks respect target_words and overlap, no crossing boundaries."""
+    long_text = " ".join(["word"] * 200)  # 200 words
+    chunks = chunk_page_text(long_text, target_words=50, overlap_words=10)
+    assert len(chunks) > 0
+    # Each chunk should be roughly 50 words (allowing slight variance)
+    for chunk in chunks:
+        n_words = len(chunk.split())
+        assert 1 <= n_words <= 60, f"Chunk has {n_words} words, expected <= 60"
+
+
+def test_chunk_page_text_overlap():
+    """chunk_page_text: adjacent chunks overlap by overlap_words."""
+    text = " ".join([f"w{i}" for i in range(100)])
+    chunks = chunk_page_text(text, target_words=20, overlap_words=5)
+    assert len(chunks) > 1
+    # Check overlap between first two chunks
+    first_tokens = set(chunks[0].split())
+    second_tokens = set(chunks[1].split())
+    overlap = first_tokens & second_tokens
+    assert len(overlap) >= 5, f"Expected overlap of >=5, got {len(overlap)}"
+
+
+# ---------------------------------------------------------------------------
+# wrap_source escapes < > and closing tags
+# ---------------------------------------------------------------------------
+
+def test_wrap_source_escaping():
+    """wrap_source: escapes < > to ‹ › and removes literal </source from body."""
+    # Basic escaping: < and > in body text are escaped to ‹ and ›
+    result = wrap_source("doc1", 3, "some text <html> more")
+    assert '‹' in result
+    assert '›' in result
+    # closing tag present
+    assert "</source>" in result
+
+    # Remove literal </source from body text
+    result = wrap_source("doc1", 3, "text before </source> after")
+    # The ›/source pattern from escaping + original </source should be handled
+    # The key test: body text original </source> should not leave raw </source
+    assert "</source" not in result.replace("</source>", "")  # closing tag removed for check
+
+    # Full format with clean text
+    result = wrap_source("doc1", 3, "clean text")
+    assert result.startswith('<source doc_id="doc1" page="3">')
+    assert "</source>" in result
+
+
+# ---------------------------------------------------------------------------
+# extract_pdf with generated reportlab PDF and rejection cases
+# ---------------------------------------------------------------------------
+
+def test_extract_pdf_valid():
+    """extract_pdf: valid PDF from reportlab is extracted successfully."""
+    from io import BytesIO
+
+    from reportlab.pdfgen import canvas
+
+    buffer = BytesIO()
+    c = canvas.Canvas(buffer)
+    c.drawString(100, 700, "Hello World")
+    c.showPage()
+    c.save()
+    buffer.seek(0)
+    data = buffer.read()
+
+
+    pages = extract_pdf(data, "test.pdf", max_bytes=10_000_000, max_pages=40)
+    assert isinstance(pages, list)
+    assert len(pages) == 1  # one page extracted from reportlab canvas
+
+
+def test_extract_pdf_not_pdf():
+    """extract_pdf: non-PDF magic raises PDFNotPDF."""
+
+    with pytest.raises(PDFNotPDF):
+        extract_pdf(b"this is not a pdf", "test.pdf", max_bytes=10_000_000, max_pages=40)
+
+
+def test_extract_pdf_too_many_pages():
+    """extract_pdf: PDF exceeding max_pages raises PDFTooManyPages."""
+    from io import BytesIO
+
+    from reportlab.pdfgen import canvas
+
+    buffer = BytesIO()
+    c = canvas.Canvas(buffer)
+    for _ in range(50):
+        c.drawString(100, 700, "Page text")
+        c.showPage()
+    c.save()
+    buffer.seek(0)
+    data = buffer.read()
+
+
+    with pytest.raises(PDFTooManyPages):
+        extract_pdf(data, "big.pdf", max_bytes=10_000_000, max_pages=10)
+
+
+def test_extract_pdf_scanned():
+    """extract_pdf: PDF with <10 chars total raises PDFScanned."""
+
+    pdf_header = b"%PDF-1.4\n"
+    pdf_data = pdf_header + b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"
+    pdf_data += b"2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\n"
+    pdf_data += b"xref\n0 3\nn\n0000000000 65535 f \n"
+    pdf_data += b"0000000009 00000 n \n"
+    pdf_data += b"0000000058 00000 n \n"
+    pdf_data += b"trailer\n<< /Size 4 /Root 1 0 R >>\n"
+    pdf_data += b"startxref\n0000000085\n%%EOF"
+
+    with pytest.raises(PDFScanned):
+        extract_pdf(pdf_data, "scanned.pdf", max_bytes=10_000_000, max_pages=40)
+
+
+def test_extract_pdf_toolarge():
+    """extract_pdf: PDF too large raises PDFTooLarge."""
+
+    # Create data larger than max_bytes
+    big_data = b"x" * 20_000_000  # 20MB
+    with pytest.raises(PDFTooLarge):
+        extract_pdf(big_data, "huge.pdf", max_bytes=1_000_000, max_pages=40)

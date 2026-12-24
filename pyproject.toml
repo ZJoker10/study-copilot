@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "study-copilot"
+version = "1.0.0"
+description = "Study copilot application"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi==0.168.4",
+    "uvicorn==0.58.0",
+    "httpx==0.29.0",
+    "pydantic==2.14.4",
+    "pypdf==7.4.2",
+    "python-multipart==0.0.37",
+    "reportlab",
+]
+
+[tool.pytest]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = ["--tb=short", "-q"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+select = ["I", "E", "F", "N", "W"]
