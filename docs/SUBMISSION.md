@@ -76,9 +76,10 @@ The test suite includes adversarial coverage for hidden PDF instructions, invali
 ## Measured evidence
 
 - Local automated checks: 57 tests passed, `ruff check .` clean, `node --check app/static/app.js` clean.
-- Live real-Groq non-CS nutrition PDF run (Dec 24, 2026): course creation, upload, suggested questions, cited answer, 2-question quiz, wrong-answer grade saved, plan minute deltas, trace, and invalid `.txt` rejection all worked with no demo content in the new course.
+- Live final real-Groq non-CS nutrition PDF run on deployed `main` (Dec 25, 2026): course creation, upload (1 overview call, summary verified, topics Macronutrients/Micronutrients), suggested question, cited answer with one repair (verified), 2-question quiz, wrong answer graded `0 / 2` and saved with `GRADE VERIFIED`, plan v2 with `Macronutrients +40 min` and `Micronutrients −40 min`, fact-checker probe `REJECTED` (`unsupported`), and invalid `.txt` HTTP 400. No demo content appeared in the user course. Estimated 10 LLM requests for the run (cap: 15).
+- Live trace timings from that run (warm): Ask `fts5_search` 1 ms, `draft_answer` 585 ms, `verify_answer` rejected 723 ms, `repair_answer` 814 ms, `verify_answer` ok 499 ms; Quiz `draft_questions` 1125 ms, `verify_questions` 615 ms; Grade `grade_answer` 812 ms, `verify_grade` 346 ms; probe `integrity_probe` rejected 471 ms.
 - Live cold start (Dec 24, 2026, fresh browser context): 17.7 s to load after Render woke (two transient 503/405 responses while waking), then HTTP 200; probe verdict `unsupported`.
-- Live warm Ask trace (Dec 24, 2026): `fts5_search` 0.8 ms, `draft_answer` 375 ms, `verify_answer` 209 ms.
+- Live screenshots: `docs/fact-checker-rejection.png` and `docs/plan-change.png`.
 
 ## Libraries and models
 

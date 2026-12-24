@@ -109,15 +109,21 @@ node --check app/static/app.js
 
 CI (`.github/workflows/ci.yml`) runs `ruff check .` and `python -m pytest -q` on Python 3.12.
 
+## Screenshots from the live app
+
+![Fact-checker rejecting a deliberately false claim with a real quote](docs/fact-checker-rejection.png)
+
+![Study plan version change after a wrong quiz answer, showing signed minute deltas and mastery](docs/plan-change.png)
+
 ## Evidence (measured)
 
 Measured results only; each item is reproducible with the commands above unless marked live.
 
 - **Automated suite:** `57 passed` with `pytest -q` (local, Python 3.12) and `ruff check .` clean; `node --check app/static/app.js` clean.
 - **Adversarial tests now covered:** hidden prompt-injection instructions inside a PDF stay escaped and cannot pass a fabricated citation; invalid rubric totals (zero, negative, empty, duplicate criteria) are rejected deterministically; uploading invalidates cached demo results; an unverified summary is stored as unverified and never returned by `/api/state`; read-only endpoints do not mint a workspace cookie.
-- **Live real-Groq non-CS nutrition PDF E2E (Dec 24, 2026):** created a course, uploaded a 2-page nutrition PDF, used suggested questions, asked and received a cited answer, generated a 2-question quiz, graded and saved a wrong answer, saw plan minute deltas, viewed the trace, and confirmed an invalid `.txt` upload error. No demo content appeared in the new course. Evidence files were captured in the working environment outside the repository.
-- **Live cold start (Dec 24, 2026, fresh browser context):** first page load completed in **17.7 s** after Render woke from sleep (two transient 503/405 responses while waking, then 200); the fact-checker probe returned HTTP 200 with verdict `unsupported`.
-- **Live single warm Ask trace (Dec 24, 2026):** `fts5_search` 0.8 ms, `draft_answer` 375 ms, `verify_answer` 209 ms on a warm instance with cached demo PDFs. Cold starts and free-tier queueing are much slower; see Limitations.
+- **Live final real-Groq non-CS nutrition PDF E2E (Dec 25, 2026, deployed `main`):** created a user course, uploaded `nutrition_basics.pdf` (1 LLM overview call; summary verified; topics `Macronutrients`, `Micronutrients` from headings), asked `Explain Macronutrients in your own words.` and got a verified cited answer after one repair, generated a 2-question quiz, submitted a deliberately wrong answer and got `0 / 2`, `GRADE VERIFIED`, what-was-missing and where-to-read, and plan v2 with `Macronutrients +40 min`, `Micronutrients −40 min`, ran the fact-checker probe (`unsupported`, `REJECTED`), and confirmed an invalid `.txt` upload returns HTTP 400 with "File does not start with %PDF magic bytes." No demo content appeared in the user course. Estimated LLM requests for the run: **10** (1 overview + 4 ask + 2 quiz + 2 grade + 1 probe), under the 15-request verification cap.
+- **Live trace timings from that run (warm instance):** Ask `fts5_search` 1 ms, `draft_answer` 585 ms, `verify_answer` **rejected** 723 ms, `repair_answer` 814 ms, `verify_answer` ok 499 ms (4.0 s total); Quiz `draft_questions` 1125 ms, `verify_questions` 615 ms (3.1 s); Grade `grade_answer` 812 ms, `verify_grade` 346 ms (2.6 s); probe `integrity_probe` rejected 471 ms (1.8 s). The live Ask run genuinely exercised the reject-then-repair path.
+- **Live cold start (Dec 24, 2026, fresh browser context):** first page load completed in **17.7 s** after Render woke from sleep (two transient 503/405 responses while waking, then 200); the fact-checker probe returned HTTP 200 with verdict `unsupported`. Cold starts and free-tier queueing are much slower than the warm timings above; see Error handling and latency.
 
 ## Error handling and latency
 

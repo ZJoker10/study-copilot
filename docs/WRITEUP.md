@@ -36,6 +36,10 @@ Some uncached requests take longer than 25 seconds: an answer runs a draft call 
 
 **Test the fact-checker** (`SYSTEM_SCAN.EXE`) submits a deliberately false claim ("Dijkstra's algorithm remains correct on graphs with negative edge weights because it always settles the closest unsettled vertex first.") together with a real quoted sentence from lecture 4 page 4. Deterministic citation checking passes; the LLM judge rejects the claim as unsupported and shows `REJECTED`, with the quote highlighted when the citation is opened. Use this explicit probe for the rejection demo; do not rely on a natural rejection in Ask. No natural generation failure is staged.
 
+Live screenshots: `docs/fact-checker-rejection.png` (deliberate false claim rejected) and `docs/plan-change.png` (plan version change with signed minute deltas after a wrong quiz answer).
+
+In the final live non-CS nutrition PDF run, the Ask path also genuinely exercised reject-then-repair: the first draft was rejected by the Verifier, the single repair passed, and the answer was shown only after verification. The user course used 10 estimated LLM requests total for the full upload/ask/quiz/grade/probe E2E, with no demo content appearing.
+
 ## What we would improve next
 
 Background execution with streaming trace updates during long model calls, per-workspace API keys, semantic/hybrid retrieval, and spaced-repetition scheduling driven by answer latency.
