@@ -1,4 +1,4 @@
-"""SQLite database module for the study copilot."""
+"""SQLite database module for the study copilot (FTS5-only retrieval)."""
 
 import secrets
 import sqlite3
@@ -7,14 +7,12 @@ from pathlib import Path
 from typing import Optional
 
 SCHEMA = """
--- Workspaces
 CREATE TABLE IF NOT EXISTS workspaces (
     id INTEGER PRIMARY KEY,
     created_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL
 );
 
--- Courses
 CREATE TABLE IF NOT EXISTS courses (
     id INTEGER PRIMARY KEY,
     workspace_id INTEGER NOT NULL,
@@ -25,9 +23,8 @@ CREATE TABLE IF NOT EXISTS courses (
     FOREIGN KEY (workspace_id) REFERENCES workspaces(id)
 );
 
--- Documents
 CREATE TABLE IF NOT EXISTS documents (
-    id INTEGER PRIMARY KEY,
+    id TEXT PRIMARY KEY,
     workspace_id INTEGER,
     title TEXT NOT NULL,
     filename TEXT NOT NULL,
@@ -40,41 +37,35 @@ CREATE TABLE IF NOT EXISTS documents (
     FOREIGN KEY (workspace_id) REFERENCES workspaces(id)
 );
 
--- Course-documents many-to-many
 CREATE TABLE IF NOT EXISTS course_documents (
     course_id INTEGER NOT NULL,
-    document_id INTEGER NOT NULL,
+    document_id TEXT NOT NULL,
     PRIMARY KEY (course_id, document_id),
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE,
     FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
 );
 
--- Pages
 CREATE TABLE IF NOT EXISTS pages (
-    document_id INTEGER NOT NULL,
+    document_id TEXT NOT NULL,
     page_number INTEGER NOT NULL,
     text TEXT NOT NULL,
     PRIMARY KEY (document_id, page_number),
     FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
 );
 
--- Chunks
 CREATE TABLE IF NOT EXISTS chunks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    chunk_key UNIQUE,
-    document_id INTEGER NOT NULL,
+    chunk_key TEXT UNIQUE NOT NULL,
+    document_id TEXT NOT NULL,
     page_number INTEGER NOT NULL,
     chunk_index INTEGER NOT NULL,
     text TEXT NOT NULL,
-    embedding BLOB,
-    embedding_model TEXT NOT NULL
+    FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
 );
 
--- Unique constraint on (document_id, page_number, chunk_index)
 CREATE UNIQUE INDEX IF NOT EXISTS chunks_doc_page_idx
     ON chunks(document_id, page_number, chunk_index);
 
--- Topics
 CREATE TABLE IF NOT EXISTS topics (
     id INTEGER PRIMARY KEY,
     course_id INTEGER NOT NULL,
@@ -85,7 +76,6 @@ CREATE TABLE IF NOT EXISTS topics (
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
 );
 
--- Quizzes
 CREATE TABLE IF NOT EXISTS quizzes (
     id INTEGER PRIMARY KEY,
     course_id INTEGER NOT NULL,
@@ -96,7 +86,6 @@ CREATE TABLE IF NOT EXISTS quizzes (
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
 );
 
--- Questions
 CREATE TABLE IF NOT EXISTS questions (
     id INTEGER PRIMARY KEY,
     quiz_id INTEGER NOT NULL,
@@ -112,7 +101,6 @@ CREATE TABLE IF NOT EXISTS questions (
     FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
 );
 
--- Answers
 CREATE TABLE IF NOT EXISTS answers (
     id INTEGER PRIMARY KEY,
     question_id INTEGER NOT NULL,
@@ -126,13 +114,10 @@ CREATE TABLE IF NOT EXISTS answers (
     missing_points_json TEXT,
     citations_json TEXT,
     created_at TEXT NOT NULL,
-    started_at TEXT,
-    finished_at TEXT,
     FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE,
     FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
 );
 
--- Mastery
 CREATE TABLE IF NOT EXISTS mastery (
     course_id INTEGER NOT NULL,
     topic INTEGER NOT NULL,
@@ -145,7 +130,6 @@ CREATE TABLE IF NOT EXISTS mastery (
     FOREIGN KEY (topic) REFERENCES topics(id) ON DELETE CASCADE
 );
 
--- Plan versions
 CREATE TABLE IF NOT EXISTS plan_versions (
     id INTEGER PRIMARY KEY,
     course_id INTEGER NOT NULL,
@@ -159,7 +143,6 @@ CREATE TABLE IF NOT EXISTS plan_versions (
     FOREIGN KEY (course_id) REFERENCES courses(id) ON DELETE CASCADE
 );
 
--- Plan changes
 CREATE TABLE IF NOT EXISTS plan_changes (
     id INTEGER PRIMARY KEY,
     course_id INTEGER NOT NULL,
@@ -174,7 +157,6 @@ CREATE TABLE IF NOT EXISTS plan_changes (
     FOREIGN KEY (quiz_id) REFERENCES quizzes(id)
 );
 
--- Runs
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
     workspace_id INTEGER NOT NULL,
@@ -191,7 +173,6 @@ CREATE TABLE IF NOT EXISTS runs (
     FOREIGN KEY (course_id) REFERENCES courses(id)
 );
 
--- Trace events
 CREATE TABLE IF NOT EXISTS trace_events (
     id INTEGER PRIMARY KEY,
     run_id INTEGER NOT NULL,
@@ -214,7 +195,7 @@ def _utcnow_iso() -> str:
 
 
 class Database:
-    """Database wrapper with WAL mode, row_factory, foreign keys, and tx context manager."""
+    """Database wrapper with WAL mode, row_factory, foreign keys, and FTS5 index."""
 
     def __init__(self, path: Path | str = None) -> None:
         if path is None:
@@ -222,42 +203,8 @@ class Database:
             settings = Settings()
             path = settings.db_path
         self._path = Path(path)
-        self._conn: Optional[sqlite3.Connection] = None
         self._fts_available = False
-        self._init_fts()
-
-    def _init_fts(self) -> None:
-        """Initialize FTS5 virtual table and triggers; set flag on failure."""
-        try:
-            self._conn = sqlite3.connect(str(self._path))
-            self._conn.execute("PRAGMA journal_mode=WAL")
-            self._conn.execute("PRAGMA foreign_keys=ON")
-            self._conn.execute(
-                "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(content, content_rowid=id, content=chunks)"
-            )
-            self._conn.execute(
-                "INSERT INTO chunks_fts(rowid, content) SELECT id, text FROM chunks"
-            )
-            self._conn.execute(
-                "CREATE TRIGGER chunks_fts_ad AFTER INSERT ON chunks BEGIN "
-                "INSERT INTO chunks_fts(rowid, content) VALUES(new.rowid, new.text) END"
-            )
-            self._conn.execute(
-                "CREATE TRIGGER chunks_fts_au AFTER UPDATE ON chunks BEGIN "
-                "INSERT INTO chunks_fts(rowid, content) VALUES(new.rowid, new.text) "
-                "DELETE FROM chunks_fts WHERE rowid=old.rowid END"
-            )
-            self._conn.execute(
-                "CREATE TRIGGER chunks_fts_ad AFTER DELETE ON chunks BEGIN "
-                "INSERT INTO chunks_fts(rowid, content) VALUES(old.rowid, old.text) END"
-            )
-            self._fts_available = True
-        except sqlite3.OperationalError:
-            self._fts_available = False
-        finally:
-            if self._conn:
-                self._conn.close()
-                self._conn = None
+        self.init()
 
     @property
     def fts_available(self) -> bool:
@@ -272,30 +219,52 @@ class Database:
         return conn
 
     def init(self) -> None:
-        """Execute the full schema; ensure WAL mode and FTS."""
+        """Execute full schema and set up FTS5 (or LIKE fallback)."""
         conn = self.connect()
         try:
             conn.executescript(SCHEMA)
+            try:
+                conn.execute(
+                    "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts "
+                    "USING fts5(text, content_rowid=id, content='chunks')"
+                )
+                conn.execute("INSERT INTO chunks_fts(chunks_fts) VALUES('rebuild')")
+                conn.execute(
+                    "CREATE TRIGGER IF NOT EXISTS chunks_fts_ai AFTER INSERT ON chunks BEGIN "
+                    "INSERT INTO chunks_fts(rowid, text) VALUES(new.id, new.text); END"
+                )
+                conn.execute(
+                    "CREATE TRIGGER IF NOT EXISTS chunks_fts_ad AFTER DELETE ON chunks BEGIN "
+                    "DELETE FROM chunks_fts WHERE rowid=old.id; END"
+                )
+                conn.execute(
+                    "CREATE TRIGGER IF NOT EXISTS chunks_fts_au AFTER UPDATE ON chunks BEGIN "
+                    "DELETE FROM chunks_fts WHERE rowid=old.id; "
+                    "INSERT INTO chunks_fts(rowid, text) VALUES(new.id, new.text); END"
+                )
+                self._fts_available = True
+            except sqlite3.OperationalError:
+                self._fts_available = False
+                conn.execute(
+                    "CREATE TABLE IF NOT EXISTS chunks_fts_fallback "
+                    "(rowid INTEGER PRIMARY KEY, text TEXT NOT NULL)"
+                )
+            conn.commit()
         finally:
             conn.close()
 
     def tx(self, immediate: bool = False):
-        """Context manager for transactions. By default (immediate=False) uses deferred."""
+        """Context manager for transactions. immediate=True takes a write lock up front."""
 
         class _Tx:
-            def __init__(self, db: "Database", immediate: bool):
+            def __init__(self, db: "Database", use_immediate: bool):
                 self.db = db
-                self.immediate = immediate
+                self.use_immediate = use_immediate
                 self._conn: Optional[sqlite3.Connection] = None
-                self._autocommit: Optional[bool] = None
 
             def __enter__(self) -> sqlite3.Connection:
                 self._conn = self.db.connect()
-                # If immediate, begin explicitly; otherwise deferred is default
-                if self.immediate:
-                    self._conn.execute("BEGIN IMMEDIATE")
-                else:
-                    self._conn.execute("BEGIN")
+                self._conn.execute("BEGIN IMMEDIATE" if self.use_immediate else "BEGIN")
                 return self._conn
 
             def __exit__(self, exc_type, exc_val, exc_tb) -> None:
@@ -308,24 +277,9 @@ class Database:
 
         return _Tx(self, immediate)
 
-    # Helper functions
-
     @staticmethod
     def utcnow() -> str:
         return _utcnow_iso()
-
-    @staticmethod
-    def load_embedding(data: bytes) -> list[float]:
-        import struct
-        if len(data) % 4 != 0:
-            raise ValueError("Embedding BLOB length must be a multiple of 4")
-        n = len(data) // 4
-        return list(struct.unpack(f"<{n}f", data))
-
-    @staticmethod
-    def dump_embedding(values: list[float]) -> bytes:
-        import struct
-        return struct.pack(f"<{len(values)}f", *values)
 
     @staticmethod
     def new_id() -> str:

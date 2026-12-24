@@ -75,35 +75,36 @@ def test_schema_tables_exist():
 # FTS5 availability and fallback
 # ---------------------------------------------------------------------------
 
-def test_fts5_availability_and_fallback():
-    """FTS5 should be available if sqlite3 supports it; fallback flag set on failure."""
-    db = Database(path="/tmp/test_fts5.db")
-    db.init()
-    # FTS5 availability depends on the sqlite3 build; test that the flag is set
-    # and that inserting/querying works when available, or fallback is used.
-    # We just verify the property exists and is a boolean.
+def test_fts5_availability_and_fallback(tmp_path):
+    """FTS5 index and triggers work; fallback flag is boolean."""
+    db = Database(path=tmp_path / "test_fts5.db")
     assert isinstance(db.fts_available, bool)
-    # If FTS5 is available, test basic insert/query
-    if db.fts_available:
-        conn = db.connect()
-        try:
-            # Insert a chunk
-            conn.execute(
-                "INSERT INTO chunks (chunk_key, document_id, page_number, chunk_index, text, embedding, embedding_model) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (new_id(), 1, 1, 1, "test embedding text", b"\x00" * 24, "test_model")
-            )
-            # FTS query
-            conn.execute(
-                "INSERT INTO chunks_fts(rowid, content) VALUES(?, ?)",
-                (1, "test embedding text")
-            )
+    conn = db.connect()
+    try:
+        conn.execute(
+            "INSERT INTO documents (id, title, filename, storage_path, created_at) "
+            "VALUES (?, ?, ?, ?, ?)",
+            ("doc_fts", "FTS Test", "fts.pdf", "fts.pdf", db.utcnow()),
+        )
+        conn.execute(
+            "INSERT INTO chunks (chunk_key, document_id, page_number, chunk_index, text) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (new_id(), "doc_fts", 1, 0, "Dijkstra algorithm requires non-negative edge weights"),
+        )
+        conn.commit()
+        if db.fts_available:
             rows = conn.execute(
-                "SELECT * FROM chunks_fts WHERE chunks_fts MATCH ?",
-                ("test",)
+                "SELECT text FROM chunks_fts WHERE chunks_fts MATCH ?", ("dijkstra",)
             ).fetchall()
-            assert len(rows) >= 0  # should not crash
-        finally:
-            conn.close()
+            assert len(rows) == 1
+            assert "Dijkstra" in rows[0]["text"]
+        else:
+            rows = conn.execute(
+                "SELECT text FROM chunks WHERE text LIKE ?", ("%dijkstra%",)
+            ).fetchall()
+            assert len(rows) == 1
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------
