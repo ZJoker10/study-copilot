@@ -45,6 +45,10 @@ class QuestionBatch(BaseModel):
     questions: List[QuestionDraft]
 
 
+class QuestionRepair(BaseModel):
+    question: QuestionDraft
+
+
 # --- JudgeVerdict ---
 
 class JudgeVerdict(BaseModel):
