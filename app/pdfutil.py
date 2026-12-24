@@ -99,11 +99,11 @@ def extract_pdf(data: bytes, filename: str, max_bytes: int, max_pages: int) -> L
         # We'll check after all pages, but track if very short
         page_texts.append(text)
 
-    # Scanned check: total extracted text < 10 chars
+    # Scanned check: total extracted text < 50 chars
     total_chars = sum(len(t) for t in page_texts)
-    if total_chars < 10:
+    if total_chars < 50:
         raise PDFScanned(
-            "PDF appears to be scanned or contains no extractable text (total < 10 chars)."
+            "PDF appears to be scanned or contains no extractable text (total < 50 chars)."
         )
 
     return page_texts

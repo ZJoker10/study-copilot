@@ -111,10 +111,10 @@ def wrap_source(doc_id: str, page: int, text: str) -> str:
     - Replace < and > with ‹ and › respectively in the body text.
     - Remove any literal `</source` substring.
     """
-    # First escape < > to ‹ ›
+    # First remove any literal </source substring from input text
+    text = text.replace("</source", "")
+    # Then escape < > to ‹ ›
     text = text.replace("<", "‹").replace(">", "›")
-    # Then remove literal </source (after escaping, ›/source pattern remains)
-    text = text.replace("›/source", "")
     # Build the wrapped result
     result = f"<source doc_id=\"{doc_id}\" page=\"{page}\">\n{text}\n</source>"
     return result

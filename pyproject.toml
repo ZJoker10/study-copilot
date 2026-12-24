@@ -17,14 +17,21 @@ dependencies = [
     "reportlab",
 ]
 
-[tool.pytest]
+[tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 addopts = ["--tb=short", "-q"]
+pythonpath = ["."]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+
+[tool.ruff.lint]
 select = ["I", "E", "F", "N", "W"]
+# N818: exception names are part of the public API (LLMTimeout, PDFScanned, etc.)
+# and were fixed by the plan; renaming them would be a breaking change.
+# E501: long lines are unavoidable for FTS5 DDL, structured prompts, and API URLs.
+ignore = ["N818", "E501"]
