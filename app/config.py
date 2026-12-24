@@ -58,7 +58,7 @@ class Settings:
         default_factory=lambda: env_int("LLM_MAX_OUTPUT_TOKENS", 4096)
     )
     MAX_UPLOAD_BYTES: int = field(default_factory=lambda: env_int("MAX_UPLOAD_BYTES", 10485760))
-    MAX_PDF_PAGES: int = field(default_factory=lambda: env_int("MAX_PDF_PAGES", 40))
+    MAX_PDF_PAGES: int = field(default_factory=lambda: env_int("MAX_PDF_PAGES", 100))
     MAX_DOCS_PER_COURSE: int = field(default_factory=lambda: env_int("MAX_DOCS_PER_COURSE", 5))
     MAX_QUESTION_CHARS: int = field(default_factory=lambda: env_int("MAX_QUESTION_CHARS", 500))
     MAX_ANSWER_CHARS: int = field(default_factory=lambda: env_int("MAX_ANSWER_CHARS", 2000))

@@ -49,6 +49,8 @@
     <section class="panel sources-panel" aria-label="Course and sources">
       <div class="sticky-note">
         <h2>Course &amp; Sources</h2>
+        <label for="course-select" class="sr-only">Active course</label>
+        <select id="course-select" class="course-select" aria-label="Active course"></select>
         <p id="course-title" class="course-title">Loading course…</p>
         <p id="exam-date" class="muted"></p>
       </div>
@@ -56,9 +58,10 @@
       <div id="document-list" class="doc-list"></div>
 
       <form id="upload-form" class="desk-form">
-        <label for="upload-file">Drop in a PDF</label>
+        <label for="upload-file">Add a PDF to this course</label>
         <input id="upload-file" name="file" type="file" accept="application/pdf" required>
         <button type="submit">Upload PDF</button>
+        <p class="muted">Uploading while the demo is active starts your own course and leaves the demo untouched.</p>
       </form>
       <form id="course-form" class="desk-form">
         <label for="course-title-input">Start a new course</label>
@@ -70,6 +73,10 @@
     </section>
 
     <section class="panel work-panel" aria-label="Study workspace">
+      <div id="needs-upload" class="needs-upload hidden" role="status">
+        <strong>Upload a PDF to start this course.</strong>
+        <p>This course has no material yet. Add a PDF in the left panel (or switch to the demo course) to unlock Ask, Quiz and Plan.</p>
+      </div>
       <nav class="tabs" role="tablist">
         <button type="button" role="tab" data-tab="ask" aria-selected="true">Ask</button>
         <button type="button" role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
@@ -83,7 +90,7 @@
         <form id="ask-form" class="desk-form">
           <label for="question-input">Your question</label>
           <textarea id="question-input" rows="3" maxlength="500" placeholder="Ask about your lectures…" required></textarea>
-          <button type="submit">Ask my notes</button>
+          <button id="ask-btn" type="submit">Ask my notes</button>
         </form>
         <div id="ask-result" class="result" aria-live="polite"></div>
       </div>
@@ -93,7 +100,7 @@
           <label for="quiz-count">Questions</label>
           <input id="quiz-count" type="number" min="2" max="6" value="4">
           <label class="checkbox"><input id="quiz-weak" type="checkbox"> Focus weak topics</label>
-          <button type="submit">Generate quiz</button>
+          <button id="quiz-btn" type="submit">Generate quiz</button>
         </form>
         <div id="quiz-progress" class="progress-wrap hidden">
           <div class="progress-label" id="quiz-progress-label"></div>
@@ -112,6 +119,7 @@
 
       <div id="tab-probe" class="tab-content hidden">
         <p class="section-hint">Send a deliberately false claim with a real quote through the verifier to see it catch the contradiction.</p>
+        <p id="probe-hint" class="muted"></p>
         <button id="probe-btn" type="button">Test the fact-checker</button>
         <div id="probe-result" class="result" aria-live="polite"></div>
       </div>

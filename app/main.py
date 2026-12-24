@@ -163,6 +163,18 @@ async def api_upload(
     return svc.upload(ws_id, file.filename or "upload.pdf", data)
 
 
+@app.get("/api/courses")
+def api_list_courses(
+    request: Request, svc: Service = Depends(get_service)
+) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    svc.clone_demo_course(ws_id)
+    active = svc.default_course(ws_id)
+    return {"courses": svc.list_courses(ws_id), "active_course_id": active}
+
+
 @app.post("/api/courses")
 async def api_courses(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
     ws_id, token, is_new = workspace(request, svc)
@@ -174,6 +186,24 @@ async def api_courses(request: Request, svc: Service = Depends(get_service)) -> 
         raise AppError(400, "BAD_TITLE", "Course title is required.")
     course_id = svc.create_course(ws_id, title, body.get("exam_date"))
     return {"course_id": course_id, "title": title, "exam_date": body.get("exam_date")}
+
+
+@app.post("/api/courses/select")
+async def api_select_course(
+    request: Request, svc: Service = Depends(get_service)
+) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    body = await request.json()
+    raw_id = body.get("course_id")
+    if raw_id is None:
+        raise AppError(400, "BAD_REQUEST", "course_id is required.")
+    try:
+        course_id = int(raw_id)
+    except (TypeError, ValueError) as e:
+        raise AppError(400, "BAD_REQUEST", "course_id must be an integer.") from e
+    return svc.set_active_course(ws_id, course_id)
 
 
 @app.post("/api/reset")

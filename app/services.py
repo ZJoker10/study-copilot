@@ -1,6 +1,8 @@
 """Application services: workspace, demo seed, rate limits, and agent workflows."""
 
+import hashlib
 import json
+import re
 import secrets
 import time
 from collections import defaultdict, deque
@@ -11,7 +13,7 @@ from typing import Any, Callable
 from app.agents import planner, retrieval, verifier
 from app.agents import quiz as quiz_agent
 from app.config import Settings
-from app.contracts import Citation, GroundedAnswer, QuestionDraft, RubricCriterion
+from app.contracts import Citation, GroundedAnswer, QuestionDraft, RubricCriterion, TopicList
 from app.db import Database
 from app.llm.base import (
     BaseLLM,
@@ -31,7 +33,8 @@ from app.pdfutil import (
     PDFUnreadable,
     extract_pdf,
 )
-from app.textutil import chunk_page_text
+from app.prompts import SYSTEM_TOPICS
+from app.textutil import chunk_page_text, wrap_source
 
 QUOTA_MESSAGE = (
     "The LLM provider's free quota or rate limit has been reached. "
@@ -61,6 +64,106 @@ def _friendly_llm_error(exc: LLMError) -> AppError:
         "The LLM provider is unavailable or no API key is configured. "
         "Set GROQ_API_KEY (or GEMINI_API_KEY with LLM_PROVIDER=gemini).",
     )
+
+
+_TOPIC_PREFIX_RE = re.compile(
+    r"^(?:(?:chapter|lecture|unit|module|section|lesson)\s+\d+\s*[:.\-–—]?|"
+    r"\d+[.):]\s*)",
+    re.IGNORECASE,
+)
+_EXPLICIT_HEADING_RE = re.compile(
+    r"^(?:chapter|lecture|unit|module|section|lesson)\s+\d+\b|^\d+[.):]\s+\S",
+    re.IGNORECASE,
+)
+_TOPIC_REJECT_RE = re.compile(
+    r"\b(?:prof(?:essor)?\.?|dr\.?|department|university|universit[a-z]*|email|"
+    r"http|www\.|slides?|page\s+\d+)\b|@",
+    re.IGNORECASE,
+)
+_MINOR_WORDS = {
+    "a", "an", "the", "and", "or", "of", "in", "on", "for", "to", "with", "from", "by",
+}
+
+
+def _clean_topic_name(raw: str) -> str | None:
+    text = " ".join(raw.split()).strip()
+    if not (4 <= len(text) <= 90):
+        return None
+    if text[-1] in ".?!,;":
+        return None
+    if _TOPIC_REJECT_RE.search(text):
+        return None
+    text = _TOPIC_PREFIX_RE.sub("", text, count=1).strip(" -:–—")
+    if not (3 <= len(text) <= 80) or len(text.split()) > 10:
+        return None
+    if text.isupper():
+        text = text.title()
+    return text
+
+
+def _looks_like_heading(text: str) -> bool:
+    if not text or not text[0].isupper():
+        return False
+    words = [
+        w for w in re.findall(r"[A-Za-z][A-Za-z'-]*", text)
+        if w.casefold() not in _MINOR_WORDS
+    ]
+    if not words:
+        return False
+    capitalized = sum(1 for w in words if w[0].isupper())
+    return capitalized / len(words) >= 0.6
+
+
+def extract_topics_from_pages(pages: list[str]) -> list[str]:
+    """Derive topic names from explicit headings, or title-like lines on page 1."""
+    explicit: list[str] = []
+    seen: set[str] = set()
+
+    def add(target: list[str], name: str) -> None:
+        key = name.casefold()
+        if key not in seen:
+            seen.add(key)
+            target.append(name)
+
+    for page in pages[:3]:
+        for line in page.splitlines()[:80]:
+            raw = " ".join(line.split()).strip()
+            if not raw or not _EXPLICIT_HEADING_RE.match(raw):
+                continue
+            candidate = _clean_topic_name(raw)
+            if candidate and _looks_like_heading(candidate):
+                add(explicit, candidate)
+    if explicit:
+        return explicit[:8]
+
+    titled: list[tuple[float, str]] = []
+    for page_index, page in enumerate(pages[:2]):
+        for line_index, line in enumerate(page.splitlines()[:30]):
+            raw = " ".join(line.split()).strip()
+            if not raw or len(raw) > 90:
+                continue
+            candidate = _clean_topic_name(raw)
+            if not candidate or not _looks_like_heading(candidate):
+                continue
+            score = (-line_index * 0.05) + (2.0 if len(candidate.split()) >= 2 else 0.0)
+            if page_index > 0:
+                score -= 1.0
+            titled.append((score, candidate))
+    titled.sort(key=lambda item: item[0], reverse=True)
+    topics: list[str] = []
+    for _, candidate in titled:
+        add(topics, candidate)
+        if len(topics) == 3:
+            break
+    return topics
+
+
+def topic_from_filename(filename: str) -> str:
+    stem = Path(filename).stem
+    stem = re.sub(r"^\d+[\s._-]+", "", stem)
+    stem = re.sub(r"[_\-.]+", " ", stem)
+    stem = " ".join(stem.split()).strip(" -:;")
+    return (stem or "Course material")[:80]
 
 
 class Service:
@@ -197,11 +300,25 @@ class Service:
         try:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute("DELETE FROM courses WHERE workspace_id = ? AND is_demo = 1", (workspace_id,))
+            conn.execute("UPDATE workspaces SET active_course_id = NULL WHERE id = ?", (workspace_id,))
             conn.commit()
         finally:
             conn.close()
         self._demo_cache.clear()
-        return self.clone_demo_course(workspace_id)
+        course_id = self.clone_demo_course(workspace_id)
+        self._set_active_course(workspace_id, course_id)
+        return course_id
+
+    def _set_active_course(self, workspace_id: int, course_id: int) -> None:
+        conn = self.db.connect()
+        try:
+            conn.execute(
+                "UPDATE workspaces SET active_course_id = ? WHERE id = ?",
+                (course_id, workspace_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
 
     def create_course(self, workspace_id: int, title: str, exam_date: str | None) -> int:
         conn = self.db.connect()
@@ -213,27 +330,91 @@ class Service:
                 (workspace_id, title[:120], exam_date, self.db.utcnow()),
             )
             course_id = cur.lastrowid
-            for pos, name in enumerate(["Core Concepts", "Algorithms", "Analysis", "Applications"]):
-                conn.execute(
-                    "INSERT INTO topics (course_id, name, position) VALUES (?, ?, ?)",
-                    (course_id, name, pos),
-                )
+            conn.execute(
+                "UPDATE workspaces SET active_course_id = ? WHERE id = ?",
+                (course_id, workspace_id),
+            )
             conn.commit()
         finally:
             conn.close()
-        planner.replan(self.db, course_id, "initial", exam_date)
         return course_id
+
+    def list_courses(self, workspace_id: int) -> list[dict[str, Any]]:
+        conn = self.db.connect()
+        try:
+            rows = conn.execute(
+                "SELECT c.id, c.title, c.exam_date, c.is_demo, c.created_at, "
+                "(SELECT COUNT(*) FROM course_documents cd WHERE cd.course_id = c.id) AS document_count "
+                "FROM courses c WHERE c.workspace_id = ? ORDER BY c.is_demo ASC, c.id DESC",
+                (workspace_id,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+        finally:
+            conn.close()
+
+    def set_active_course(self, workspace_id: int, course_id: int) -> dict[str, Any]:
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT id, title FROM courses WHERE id = ? AND workspace_id = ?",
+                (course_id, workspace_id),
+            ).fetchone()
+            if not row:
+                raise AppError(404, "COURSE_NOT_FOUND", "Course not found.")
+            conn.execute(
+                "UPDATE workspaces SET active_course_id = ? WHERE id = ?",
+                (course_id, workspace_id),
+            )
+            conn.commit()
+            return {"course_id": row["id"], "title": row["title"]}
+        finally:
+            conn.close()
 
     def default_course(self, workspace_id: int) -> int:
         conn = self.db.connect()
         try:
             row = conn.execute(
-                "SELECT id FROM courses WHERE workspace_id = ? ORDER BY is_demo DESC, id DESC LIMIT 1",
+                "SELECT active_course_id FROM workspaces WHERE id = ?",
                 (workspace_id,),
             ).fetchone()
+            if row and row["active_course_id"]:
+                course = conn.execute(
+                    "SELECT id FROM courses WHERE id = ? AND workspace_id = ?",
+                    (row["active_course_id"], workspace_id),
+                ).fetchone()
+                if course:
+                    return int(course["id"])
+            demo = conn.execute(
+                "SELECT id FROM courses WHERE workspace_id = ? AND is_demo = 1 ORDER BY id LIMIT 1",
+                (workspace_id,),
+            ).fetchone()
+            if demo:
+                demo_id = int(demo["id"])
+                conn.execute(
+                    "UPDATE workspaces SET active_course_id = ? WHERE id = ?",
+                    (demo_id, workspace_id),
+                )
+                conn.commit()
+                return demo_id
         finally:
             conn.close()
-        return row["id"] if row else self.clone_demo_course(workspace_id)
+        demo_id = self.clone_demo_course(workspace_id)
+        self._set_active_course(workspace_id, demo_id)
+        return demo_id
+
+    def _course_has_documents(self, course_id: int) -> bool:
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM course_documents WHERE course_id = ? LIMIT 1", (course_id,)
+            ).fetchone()
+            return row is not None
+        finally:
+            conn.close()
+
+    def _require_documents(self, course_id: int) -> None:
+        if not self._course_has_documents(course_id):
+            raise AppError(400, "NEEDS_UPLOAD", "Upload a PDF to this course before studying.")
 
     def state(self, workspace_id: int) -> dict[str, Any]:
         conn = self.db.connect()
@@ -247,13 +428,14 @@ class Service:
                     "WHERE cd.course_id = ?", (course_id,)
                 ).fetchall()
             ]
-            import re
+
             def _doc_sort(d: dict[str, Any]) -> tuple[int, int, str]:
                 m = re.search(r"Lecture\s+(\d+)", d["title"], re.IGNORECASE)
                 if m:
                     return (0, int(m.group(1)), d["title"])
                 m = re.search(r"(\d+)", d["filename"])
                 return (1, int(m.group(1)) if m else 0, d["created_at"])
+
             docs.sort(key=_doc_sort)
             topics = [dict(r) for r in conn.execute(
                 "SELECT id, name, position, pages_hint FROM topics WHERE course_id = ? ORDER BY position",
@@ -261,7 +443,7 @@ class Service:
             ).fetchall()]
             plan = conn.execute(
                 "SELECT pv.version, pv.exam_date, pv.schedule_json, pv.summary, pv.trigger, "
-                "pc.reason_text, pv.created_at "
+                "pc.reason_text, pc.changes_json, pv.created_at "
                 "FROM plan_versions pv LEFT JOIN plan_changes pc ON pc.to_version = pv.version "
                 "AND pc.course_id = pv.course_id WHERE pv.course_id = ? ORDER BY pv.id DESC LIMIT 1",
                 (course_id,),
@@ -271,6 +453,7 @@ class Service:
                 plan_data = dict(plan)
                 plan_data["version"] = int(plan_data["version"])
                 plan_data["schedule"] = json.loads(plan_data.pop("schedule_json") or "[]")
+                plan_data["changes"] = json.loads(plan_data.pop("changes_json") or "[]")
             mastery_rows = conn.execute(
                 "SELECT m.topic, t.name, m.attempts, m.points_earned, m.points_possible "
                 "FROM mastery m JOIN topics t ON t.id = m.topic "
@@ -279,17 +462,23 @@ class Service:
             ).fetchall()
             questions = [dict(r) for r in conn.execute(
                 "SELECT q.id, q.position, q.topic, q.prompt, q.expected_answer, q.rubric_json, "
-                "q.citations_json, q.position FROM questions q JOIN quizzes z ON z.id = q.quiz_id "
+                "q.citations_json FROM questions q JOIN quizzes z ON z.id = q.quiz_id "
                 "WHERE z.course_id = ? ORDER BY z.id DESC, q.position LIMIT 8", (course_id,)
             ).fetchall()]
             for q in questions:
                 q["rubric"] = json.loads(q.pop("rubric_json") or "[]")
                 q["citations"] = json.loads(q.pop("citations_json") or "[]")
             return {
-                "course": course, "documents": docs, "topics": topics,
+                "course": course,
+                "documents": docs,
+                "topics": topics,
                 "mastery": [dict(r) for r in mastery_rows],
-                "plan": plan_data, "questions": questions,
-                "probe": self.demo_bundle()["probe"] if self.demo_bundle() else None,
+                "plan": plan_data,
+                "questions": questions,
+                "courses": self.list_courses(workspace_id),
+                "active_course_id": course_id,
+                "needs_upload": not docs,
+                "probe": self.demo_bundle()["probe"] if course["is_demo"] and self.demo_bundle() else None,
             }
         finally:
             conn.close()
@@ -368,8 +557,14 @@ class Service:
         work: Callable[[str, Callable], dict[str, Any]],
         cache_key: tuple | None = None,
     ) -> dict[str, Any]:
-        if cache_key and course_id in self._demo_course_ids() and cache_key in self._demo_cache:
-            cached = dict(self._demo_cache[cache_key])
+        is_demo = course_id in self._demo_course_ids()
+        effective_key = (
+            (cache_key, self._doc_signature(course_id))
+            if cache_key and is_demo
+            else None
+        )
+        if effective_key and effective_key in self._demo_cache:
+            cached = dict(self._demo_cache[effective_key])
             cached["cached"] = True
             return cached
         run_id = self._new_run(workspace_id, course_id, kind)
@@ -390,8 +585,8 @@ class Service:
             result["run_id"] = run_id
             result["cached"] = False
             self._finish_run(run_id, "succeeded", result)
-            if cache_key and course_id in self._demo_course_ids():
-                self._demo_cache[cache_key] = {k: v for k, v in result.items() if k != "run_id"}
+            if effective_key:
+                self._demo_cache[effective_key] = {k: v for k, v in result.items() if k != "run_id"}
             return result
         except AppError as e:
             self._finish_run(run_id, "failed", error_code=e.code, error_message=e.message)
@@ -415,10 +610,73 @@ class Service:
         chunks = retrieval.search_chunks(self.db, course_id, query, limit=6)
         return chunks, retrieval.build_source_context(chunks)
 
+    def _course_context(self, course_id: int, limit: int = 6) -> tuple[list[dict[str, Any]], str]:
+        """Deterministic course-scoped excerpts used when a topic query has no keyword hits."""
+        conn = self.db.connect()
+        try:
+            rows = conn.execute(
+                "SELECT c.id, c.document_id, c.page_number, c.chunk_index, c.text, "
+                "d.title AS document_title FROM chunks c "
+                "JOIN course_documents cd ON cd.document_id = c.document_id "
+                "JOIN documents d ON d.id = c.document_id "
+                "WHERE cd.course_id = ? ORDER BY c.document_id, c.page_number, c.chunk_index LIMIT ?",
+                (course_id, limit),
+            ).fetchall()
+            chunks = [
+                {
+                    "chunk_id": r["id"],
+                    "doc_id": r["document_id"],
+                    "document_title": r["document_title"],
+                    "page_number": r["page_number"],
+                    "chunk_index": r["chunk_index"],
+                    "text": r["text"],
+                    "score": 0.0,
+                }
+                for r in rows
+            ]
+            return chunks, retrieval.build_source_context(chunks)
+        finally:
+            conn.close()
+
+    def _derive_upload_topics(self, filename: str, pages: list[str]) -> tuple[list[str], str]:
+        """Return topics for an uploaded PDF: headings first, else at most one LLM call."""
+        headings = extract_topics_from_pages(pages)
+        if headings:
+            return headings, "headings"
+        if self.settings.llm_configured:
+            try:
+                excerpt = "\n\n".join(pages[:2])[:6000]
+                user = f"FILENAME: {filename}\nSOURCES:\n{wrap_source('upload', 1, excerpt)}"
+                result = self.llm.generate_structured(
+                    "topics", SYSTEM_TOPICS, user, TopicList
+                )
+                if result.parsed.topics:
+                    return list(result.parsed.topics), "llm"
+            except (LLMError, ValueError):
+                pass
+        return [topic_from_filename(filename)], "filename"
+
+    def _doc_signature(self, course_id: int) -> tuple[str, ...]:
+        conn = self.db.connect()
+        try:
+            rows = conn.execute(
+                "SELECT cd.document_id, COALESCE(d.sha256, '') AS sha256 "
+                "FROM course_documents cd JOIN documents d ON d.id = cd.document_id "
+                "WHERE cd.course_id = ? ORDER BY cd.document_id",
+                (course_id,),
+            ).fetchall()
+            return tuple(f"{r['document_id']}:{r['sha256']}" for r in rows)
+        finally:
+            conn.close()
+
+    def _invalidate_course_cache(self, course_id: int) -> None:
+        self._demo_cache.clear()
+
     # ---- Workflows -----------------------------------------------------------
 
     def ask(self, workspace_id: int, question: str) -> dict[str, Any]:
         course_id = self.default_course(workspace_id)
+        self._require_documents(course_id)
         cache_key = ("ask", course_id, retrieval.normalize_text(question))
 
         def work(run_id: str, emit: Callable) -> dict[str, Any]:
@@ -459,6 +717,7 @@ class Service:
 
     def quiz(self, workspace_id: int, count: int | None = None, focus_weak: bool = False) -> dict[str, Any]:
         course_id = self.default_course(workspace_id)
+        self._require_documents(course_id)
         count = min(6, max(self.settings.QUIZ_MIN_QUESTIONS, count or self.settings.QUIZ_DEFAULT_QUESTIONS))
         cache_key = ("quiz", course_id, count, focus_weak)
 
@@ -472,7 +731,11 @@ class Service:
                 topic_ids = {r["name"].casefold(): r["id"] for r in topic_rows}
             finally:
                 conn.close()
-            chunks, context = self._evidence(course_id, " ".join(topics) + " algorithms data structures")
+            if not topics:
+                raise AppError(400, "NO_TOPICS", "No topics could be derived from this course's PDFs.")
+            chunks, context = self._evidence(course_id, " ".join(topics))
+            if not chunks:
+                chunks, context = self._course_context(course_id)
             emit("Retrieval", "Orchestrator", "fts5_search", "ok", 0.0, f"{len(chunks)} chunks")
             if not context:
                 raise AppError(400, "NO_EVIDENCE", "Upload a PDF or restore the demo course first.")
@@ -511,7 +774,7 @@ class Service:
                 quiz_id = cur.lastrowid
                 question_ids = []
                 for pos, q in enumerate(accepted):
-                    topic_id = topic_ids.get(q.topic.casefold(), topic_rows[0]["id"] if topic_rows else 1)
+                    topic_id = topic_ids.get(q.topic.casefold(), topic_rows[0]["id"])
                     cur_q = conn.execute(
                         "INSERT INTO questions (quiz_id, position, topic, prompt, expected_answer, "
                         "rubric_json, citations_json, verification_json, created_at) "
@@ -631,6 +894,16 @@ class Service:
         if not bundle:
             raise AppError(404, "SEED_MISSING", "Demo probe data is missing.")
         course_id = self.default_course(workspace_id)
+        conn = self.db.connect()
+        try:
+            course = conn.execute("SELECT is_demo FROM courses WHERE id = ?", (course_id,)).fetchone()
+        finally:
+            conn.close()
+        if not course or not course["is_demo"]:
+            raise AppError(
+                400, "DEMO_ONLY",
+                "The fact-checker probe uses the demo course. Switch to the demo course to run it.",
+            )
         probe = bundle["probe"]
         citation = Citation(**probe["citation"])
         _, context = self._evidence(course_id, probe["claim"] + " " + citation.quote)
@@ -651,12 +924,18 @@ class Service:
         course_id = self.default_course(workspace_id)
         conn = self.db.connect()
         try:
+            course = conn.execute(
+                "SELECT id, is_demo FROM courses WHERE id = ? AND workspace_id = ?",
+                (course_id, workspace_id),
+            ).fetchone()
             n_docs = conn.execute(
                 "SELECT COUNT(*) FROM course_documents WHERE course_id = ?", (course_id,)
             ).fetchone()[0]
         finally:
             conn.close()
-        if n_docs >= self.settings.MAX_DOCS_PER_COURSE:
+        if not course:
+            raise AppError(404, "COURSE_NOT_FOUND", "Active course not found.")
+        if not course["is_demo"] and n_docs >= self.settings.MAX_DOCS_PER_COURSE:
             raise AppError(400, "DOC_LIMIT", f"Maximum {self.settings.MAX_DOCS_PER_COURSE} documents per course.")
         try:
             pages = extract_pdf(
@@ -677,7 +956,14 @@ class Service:
         except PDFUnreadable as e:
             raise AppError(400, "PDF_UNREADABLE", str(e)) from e
 
-        import hashlib
+        topics, topics_source = self._derive_upload_topics(filename, pages)
+        created_course = False
+        if course["is_demo"]:
+            # Never add user files to the read-only demo course.
+            title = Path(filename).stem.replace("_", " ").strip()[:120] or "My course"
+            course_id = self.create_course(workspace_id, title, None)
+            created_course = True
+
         doc_id = "doc_" + secrets.token_hex(8)
         storage = self.settings.DATA_DIR / "uploads" / f"{doc_id}.pdf"
         storage.write_bytes(data)
@@ -705,7 +991,36 @@ class Service:
                 "INSERT INTO course_documents (course_id, document_id) VALUES (?, ?)",
                 (course_id, doc_id),
             )
+            existing_topics = conn.execute(
+                "SELECT name, position FROM topics WHERE course_id = ? ORDER BY position",
+                (course_id,),
+            ).fetchall()
+            existing_names = {r["name"].casefold() for r in existing_topics}
+            next_position = (max((r["position"] for r in existing_topics), default=-1) + 1)
+            added_topics: list[str] = []
+            for topic in topics:
+                key = topic.casefold()
+                if key in existing_names:
+                    continue
+                conn.execute(
+                    "INSERT INTO topics (course_id, name, position) VALUES (?, ?, ?)",
+                    (course_id, topic, next_position),
+                )
+                existing_names.add(key)
+                added_topics.append(topic)
+                next_position += 1
             conn.commit()
         finally:
             conn.close()
-        return {"document_id": doc_id, "title": Path(filename).stem, "page_count": len(pages)}
+        self._invalidate_course_cache(course_id)
+        plan_result = planner.replan(self.db, course_id, "upload")
+        return {
+            "document_id": doc_id,
+            "title": Path(filename).stem,
+            "page_count": len(pages),
+            "course_id": course_id,
+            "created_course": created_course,
+            "topics": added_topics,
+            "topics_source": topics_source,
+            "plan_version": plan_result["version"],
+        }

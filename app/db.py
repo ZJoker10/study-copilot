@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS workspaces (
     id INTEGER PRIMARY KEY,
     token TEXT UNIQUE,
     created_at TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL
+    last_seen_at TEXT NOT NULL,
+    active_course_id INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS courses (
@@ -224,6 +225,12 @@ class Database:
         conn = self.connect()
         try:
             conn.executescript(SCHEMA)
+            # Migrate databases created before active_course_id was added.
+            workspace_cols = {
+                row["name"] for row in conn.execute("PRAGMA table_info(workspaces)").fetchall()
+            }
+            if "active_course_id" not in workspace_cols:
+                conn.execute("ALTER TABLE workspaces ADD COLUMN active_course_id INTEGER")
             try:
                 conn.execute(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts "

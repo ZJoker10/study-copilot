@@ -1,5 +1,6 @@
 """API and thin end-to-end workflow tests."""
 
+import json
 from io import BytesIO
 
 from fastapi.testclient import TestClient
@@ -16,11 +17,12 @@ from app.contracts import (
     QuestionDraft,
     RubricCriterion,
     RubricResult,
+    TopicList,
 )
 from app.llm.base import LLMRateLimited
 from app.llm.fake import FakeLLMProvider
 from app.main import app
-from app.services import Service
+from app.services import Service, extract_topics_from_pages
 
 GOOD = Citation(
     doc_id="doc_demo_graphs", page=4,
@@ -173,59 +175,253 @@ def test_quota_exhausted_clear_message(tmp_path):
     assert resp.headers.get("Retry-After") == "5"
 
 
-def test_end_to_end_upload_quiz_grade_plan_probe(tmp_path):
-    """Upload, quiz, grade, plan update and verifier probe in one workspace flow."""
-    llm = FakeLLMProvider(
-        generation_items=[
-            DRAFTS,
-            JUDGE_BATCH,
-            GRADE,
-            JudgeVerdict(verdict="supported", issues=[]),
-            JudgeVerdict(verdict="unsupported", issues=["Claim contradicts the cited quote."]),
-        ]
-    )
-    client = _client(tmp_path, llm)
-    client.get("/api/state")
-
+def _pdf_bytes(lines: list[str]) -> bytes:
     buf = BytesIO()
     c = canvas.Canvas(buf)
-    c.drawString(72, 700, "This PDF has enough extractable text to pass the scanned document check.")
+    y = 760
+    for line in lines:
+        c.drawString(60, y, line)
+        y -= 20
     c.showPage()
     c.save()
-    up = client.post("/api/upload", files={"file": ("notes.pdf", buf.getvalue())})
+    return buf.getvalue()
+
+
+def test_non_cs_user_course_end_to_end(tmp_path):
+    """Create course -> upload a non-CS PDF -> ask -> quiz -> grade -> plan update."""
+    llm = FakeLLMProvider()
+    client = _client(tmp_path, llm)
+    demo_state = client.get("/api/state").json()
+    assert demo_state["course"]["is_demo"] == 1
+    demo_doc_ids = {d["id"] for d in demo_state["documents"]}
+    demo_course_id = demo_state["course"]["id"]
+
+    created = client.post(
+        "/api/courses",
+        json={"title": "Cell Biology 101", "exam_date": "2027-01-05"},
+    )
+    assert created.status_code == 200, created.text
+    course_id = created.json()["course_id"]
+    state = client.get("/api/state").json()
+    assert state["course"]["id"] == course_id
+    assert state["course"]["is_demo"] == 0
+    assert state["active_course_id"] == course_id
+    assert state["documents"] == []
+    assert state["topics"] == []
+    assert state["plan"] is None
+    assert state["probe"] is None
+    assert state["needs_upload"] is True
+    assert any(c["is_demo"] for c in state["courses"])
+
+    blocked = client.post("/api/ask", json={"question": "What is photosynthesis?"})
+    assert blocked.status_code == 400
+    assert blocked.json()["error"]["code"] == "NEEDS_UPLOAD"
+    assert "upload a pdf" in blocked.json()["error"]["message"].lower()
+
+    pdf_lines = [
+        "Chapter 1: Photosynthesis",
+        "Photosynthesis converts light energy into chemical energy stored in glucose.",
+        "Chloroplasts contain chlorophyll, which absorbs red and blue light.",
+        "The light reactions produce ATP and NADPH in the thylakoid membrane.",
+        "The Calvin cycle uses ATP and NADPH to fix carbon dioxide into sugar.",
+    ]
+    up = client.post(
+        "/api/upload",
+        files={"file": ("biology_photosynthesis.pdf", _pdf_bytes(pdf_lines))},
+    )
     assert up.status_code == 200, up.text
-    assert any(d["filename"] == "notes.pdf" for d in client.get("/api/state").json()["documents"])
+    uploaded = up.json()
+    assert uploaded["course_id"] == course_id
+    assert uploaded["created_course"] is False
+    assert uploaded["topics"] == ["Photosynthesis"]
+    assert uploaded["topics_source"] == "headings"
+    assert len(llm._calls) == 0  # headings were enough; no topic LLM call
 
-    q = client.post("/api/quiz", json={"count": 2})
-    assert q.status_code == 200, q.text
-    qid = q.json()["questions"][0]["id"]
-    quiz_events = client.get(f"/api/runs/{q.json()['run_id']}").json()["events"]
+    state = client.get("/api/state").json()
+    assert state["needs_upload"] is False
+    assert [d["filename"] for d in state["documents"]] == ["biology_photosynthesis.pdf"]
+    assert all(not d["is_demo"] for d in state["documents"])
+    doc_id = state["documents"][0]["id"]
+    assert doc_id not in demo_doc_ids
+    assert [t["name"] for t in state["topics"]] == ["Photosynthesis"]
+    assert state["plan"]["version"] == 1
+    assert state["plan"]["trigger"] == "upload"
+    assert "Photosynthesis" in json.dumps(state["plan"]["schedule"])
+    active_only = {k: v for k, v in state.items() if k != "courses"}
+    dumped = json.dumps(active_only)
+    for forbidden in ("CS 210", "Dijkstra", "doc_demo", "Lecture 4", "Asymptotic"):
+        assert forbidden not in dumped
+
+    # Switching back to the demo works and the demo still has only its 4 documents.
+    demo_after = client.post("/api/courses/select", json={"course_id": demo_course_id})
+    assert demo_after.status_code == 200, demo_after.text
+    demo_state_after = client.get("/api/state").json()
+    assert len(demo_state_after["documents"]) == 4
+    assert {d["id"] for d in demo_state_after["documents"]} == demo_doc_ids
+    assert client.post("/api/courses/select", json={"course_id": course_id}).status_code == 200
+
+    quote = "Photosynthesis converts light energy into chemical energy stored in glucose."
+    citation = Citation(doc_id=doc_id, page=1, quote=quote)
+    llm.add_item(
+        GroundedAnswer(
+            answerable=True,
+            answer="It converts light energy into chemical energy stored in glucose.",
+            citations=[citation],
+        )
+    )
+    llm.add_item(JudgeVerdict(verdict="supported", issues=[]))
+    ask = client.post("/api/ask", json={"question": "What does photosynthesis convert?"})
+    assert ask.status_code == 200, ask.text
+    answer = ask.json()
+    assert answer["citations"][0]["doc_id"] == doc_id
+    assert answer["cached"] is False
+    ask_events = client.get(f"/api/runs/{answer['run_id']}").json()["events"]
+    assert "Quiz" not in {e["agent"] for e in ask_events}
+    answer_call = next(c for c in llm._calls if c["purpose"] == "answer")
+    assert "doc_demo" not in answer_call["user"]
+    assert doc_id in answer_call["user"]
+
+    rubric = [RubricCriterion(criterion="States light energy becomes chemical energy", points=3)]
+    q1 = QuestionDraft(
+        topic="Photosynthesis",
+        prompt="What does photosynthesis convert light energy into?",
+        expected_answer="Chemical energy stored in glucose.",
+        rubric=rubric,
+        citations=[citation],
+    )
+    q2 = QuestionDraft(
+        topic="Photosynthesis",
+        prompt="Where do the light reactions happen?",
+        expected_answer="In the thylakoid membrane.",
+        rubric=rubric,
+        citations=[
+            Citation(
+                doc_id=doc_id,
+                page=1,
+                quote="The light reactions produce ATP and NADPH in the thylakoid membrane.",
+            )
+        ],
+    )
+    llm.add_item({"questions": [q1.model_dump(), q2.model_dump()]})
+    llm.add_item(
+        BatchJudgeVerdict(
+            verdicts=[
+                BatchJudgeItem(index=0, verdict="supported", issues=[]),
+                BatchJudgeItem(index=1, verdict="supported", issues=[]),
+            ]
+        )
+    )
+    quiz = client.post("/api/quiz", json={"count": 2})
+    assert quiz.status_code == 200, quiz.text
+    quiz_data = quiz.json()
+    assert len(quiz_data["questions"]) == 2
+    quiz_events = client.get(f"/api/runs/{quiz_data['run_id']}").json()["events"]
     assert {e["agent"] for e in quiz_events} >= {"Retrieval", "Quiz", "Verifier"}
+    draft_call = next(c for c in llm._calls if c["purpose"] == "quiz_draft")
+    assert "Photosynthesis" in draft_call["user"]
+    assert "algorithms data structures" not in draft_call["user"].lower()
+    assert "doc_demo" not in draft_call["user"]
 
+    question_id = quiz_data["questions"][0]["id"]
+    llm.add_item(
+        GradeDraft(
+            rubric_results=[RubricResult(criterion_index=0, points=3, explanation="Correct")],
+            awarded_points=3,
+            feedback="Correct: light energy is stored as chemical energy in glucose.",
+            missing_points=[],
+            citations=[citation],
+        )
+    )
+    llm.add_item(JudgeVerdict(verdict="supported", issues=[]))
     plan_before = client.get("/api/state").json()["plan"]["version"]
-    grade = client.post("/api/grade", json={"question_id": qid, "answer": "Non-negative"})
+    grade = client.post(
+        "/api/grade",
+        json={
+            "question_id": question_id,
+            "answer": "It converts light energy into chemical energy stored in glucose.",
+        },
+    )
     assert grade.status_code == 200, grade.text
     assert grade.json()["saved"] is True
+    assert grade.json()["awarded_points"] == 3
     assert grade.json()["plan_version"] == plan_before + 1
-    assert client.get("/api/state").json()["plan"]["version"] == plan_before + 1
+    state = client.get("/api/state").json()
+    assert state["plan"]["version"] == plan_before + 1
+    assert state["plan"]["trigger"] == "quiz_graded"
+    assert state["plan"]["reason_text"]
+    assert state["mastery"] and state["mastery"][0]["name"] == "Photosynthesis"
 
-    probe = client.post("/api/probe")
-    assert probe.status_code == 200, probe.text
-    assert probe.json()["verdict"] == "unsupported"
 
+def test_upload_with_demo_active_creates_user_course_and_keeps_demo_untouched(tmp_path):
+    llm = FakeLLMProvider()
+    client = _client(tmp_path, llm)
+    demo_state = client.get("/api/state").json()
+    demo_course_id = demo_state["course"]["id"]
 
-def test_upload_validation_and_reset(tmp_path):
-    client = _client(tmp_path, FakeLLMProvider())
-    client.get("/api/state")
-    assert client.post("/api/upload", files={"file": ("bad.txt", b"not a pdf")}).status_code == 400
-    buf = BytesIO()
-    c = canvas.Canvas(buf)
-    c.drawString(72, 700, "This PDF has sufficient extractable text to pass the scanned check.")
-    c.showPage()
-    c.save()
-    ok = client.post("/api/upload", files={"file": ("notes.pdf", buf.getvalue())})
+    bad = client.post("/api/upload", files={"file": ("bad.txt", b"not a pdf")})
+    assert bad.status_code == 400
+    assert len(client.get("/api/courses").json()["courses"]) == 1
+
+    pdf = _pdf_bytes([
+        "Chapter 2: Cell Structure",
+        "Cells contain organelles such as the nucleus and mitochondria.",
+        "The cell membrane controls what enters and leaves the cell.",
+    ])
+    ok = client.post("/api/upload", files={"file": ("cell_notes.pdf", pdf)})
     assert ok.status_code == 200, ok.text
-    assert ok.json()["page_count"] == 1
-    assert len(client.get("/api/state").json()["documents"]) == 5
+    uploaded = ok.json()
+    assert uploaded["created_course"] is True
+    assert uploaded["course_id"] != demo_course_id
+    assert uploaded["topics"] == ["Cell Structure"]
+    assert len(llm._calls) == 0
+
+    state = client.get("/api/state").json()
+    assert state["course"]["id"] == uploaded["course_id"]
+    assert state["course"]["is_demo"] == 0
+    assert len(state["documents"]) == 1
+    assert all(not d["is_demo"] for d in state["documents"])
+    assert state["plan"]["version"] == 1
+    assert len(state["courses"]) == 2
+
+    assert client.post("/api/courses/select", json={"course_id": demo_course_id}).status_code == 200
+    demo_again = client.get("/api/state").json()
+    assert demo_again["course"]["id"] == demo_course_id
+    assert len(demo_again["documents"]) == 4
+    assert all(d["is_demo"] for d in demo_again["documents"])
+
     assert client.post("/api/reset").json()["reset"] is True
-    assert len(client.get("/api/state").json()["documents"]) == 4
+    reset_state = client.get("/api/state").json()
+    assert reset_state["course"]["is_demo"] == 1
+    assert len(reset_state["documents"]) == 4
+
+
+def test_topics_from_headings_or_one_validated_llm_call(tmp_path):
+    ai_slide_text = (
+        "Introduction\n\nAgents\n\nRational Agents\n\nEnvironments\n\n"
+        "Artificial Intelligence\n2. Intelligent Agents\n"
+        "Prof Sara Bernardini\nDepartment of Computer, Control and Management Engineering\n"
+        "Sara Bernardini\nArtificial Intelligence\nChapter 2: Intelligent Agents\n"
+    )
+    assert extract_topics_from_pages([ai_slide_text]) == ["Intelligent Agents"]
+
+    llm = FakeLLMProvider(
+        generation_items=[TopicList(topics=["Thermodynamics", "Entropy"])]
+    )
+    client = _client(tmp_path, llm)
+    created = client.post("/api/courses", json={"title": "Physics", "exam_date": None})
+    assert created.status_code == 200
+    pdf = _pdf_bytes([
+        "Heat flows spontaneously from a hotter body to a colder body.",
+        "Entropy is a measure of the number of microscopic arrangements of a system.",
+        "The second law states that the total entropy of an isolated system never decreases.",
+    ])
+    up = client.post("/api/upload", files={"file": ("thermal_notes.pdf", pdf)})
+    assert up.status_code == 200, up.text
+    assert up.json()["topics_source"] == "llm"
+    assert up.json()["topics"] == ["Thermodynamics", "Entropy"]
+    assert [c["purpose"] for c in llm._calls] == ["topics"]
+    state = client.get("/api/state").json()
+    assert [t["name"] for t in state["topics"]] == ["Thermodynamics", "Entropy"]
+    assert {item["topic"] for item in state["plan"]["schedule"][0]["items"]} == {
+        "Thermodynamics", "Entropy"
+    }

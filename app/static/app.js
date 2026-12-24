@@ -90,11 +90,30 @@ function countdownText(examDate) {
   if (days === 0) return "Exam today";
   return `Exam was ${Math.abs(days)} days ago`;
 }
+function renderCourses(state) {
+  const select = $("course-select");
+  clear(select);
+  for (const course of state.courses || []) {
+    const label = `${course.title}${course.is_demo ? " (demo)" : ""} · ${course.document_count} PDF${course.document_count === 1 ? "" : "s"}`;
+    const option = el("option", label);
+    option.value = String(course.id);
+    select.appendChild(option);
+  }
+  select.value = String(state.active_course_id || (state.course && state.course.id) || "");
+}
 function renderState(state) {
   setDocLabels(state.documents || []);
+  renderCourses(state);
   $("course-title").textContent = state.course.title;
   $("exam-date").textContent = state.course.exam_date ? `Exam: ${state.course.exam_date}` : "No exam date set";
   $("countdown").textContent = countdownText(state.course.exam_date);
+  const needsUpload = Boolean(state.needs_upload);
+  $("needs-upload").classList.toggle("hidden", !needsUpload);
+  $("ask-btn").disabled = needsUpload;
+  $("quiz-btn").disabled = needsUpload;
+  const probeAvailable = Boolean(state.probe);
+  $("probe-btn").disabled = !probeAvailable;
+  $("probe-hint").textContent = probeAvailable ? "" : "Switch to the demo course to run the fact-checker probe.";
 
   const list = $("document-list");
   clear(list);
@@ -119,7 +138,7 @@ function renderPlan(plan, mastery) {
   clear(bars);
   clear(timeline);
   if (!plan) {
-    why.appendChild(el("p", "No plan yet.", "empty-state"));
+    why.appendChild(el("p", "No plan yet. Upload a PDF to build your study plan.", "empty-state"));
     return;
   }
   why.appendChild(el("h3", `Plan v${plan.version} — ${plan.summary}`));
@@ -360,6 +379,9 @@ $("upload-form").addEventListener("submit", async (ev) => {
     const res = await fetch("/api/upload", { method: "POST", body: fd, credentials: "same-origin" });
     const data = await res.json();
     if (!res.ok) { notice(data.error.message); return; }
+    $("upload-file").value = "";
+    quizState = null;
+    renderQuizCard();
     await refreshState();
   } catch (err) { notice(String(err)); }
 });
@@ -370,6 +392,22 @@ $("course-form").addEventListener("submit", async (ev) => {
       method: "POST",
       body: JSON.stringify({ title: $("course-title-input").value.trim(), exam_date: $("exam-date-input").value || null }),
     });
+    $("course-title-input").value = "";
+    $("exam-date-input").value = "";
+    quizState = null;
+    renderQuizCard();
+    await refreshState();
+  } catch (_) {}
+});
+$("course-select").addEventListener("change", async (ev) => {
+  const courseId = Number(ev.target.value);
+  if (!courseId) return;
+  try {
+    await api("/api/courses/select", { method: "POST", body: JSON.stringify({ course_id: courseId }) });
+    quizState = null;
+    renderQuizCard();
+    clear($("ask-result"));
+    clear($("probe-result"));
     await refreshState();
   } catch (_) {}
 });

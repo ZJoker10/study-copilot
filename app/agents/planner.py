@@ -92,7 +92,9 @@ def build_schedule(
     return {"days": days, "exam_date": exam_date, "schedule": schedule, "summary": summary}
 
 
-def plan_diff(previous: dict[str, Any] | None, current: dict[str, Any]) -> dict[str, Any]:
+def plan_diff(
+    previous: dict[str, Any] | None, current: dict[str, Any], trigger: str | None = None
+) -> dict[str, Any]:
     """Return a deterministic diff and human-readable reason text."""
     if previous is None:
         return {
@@ -114,11 +116,13 @@ def plan_diff(previous: dict[str, Any] | None, current: dict[str, Any]) -> dict[
             changes.append({"type": "minutes_changed", "topic": topic, "delta_minutes": delta})
     if previous.get("exam_date") != current.get("exam_date"):
         changes.append({"type": "exam_date_changed", "exam_date": current.get("exam_date")})
-    reason = (
-        "Plan updated from new quiz mastery evidence; "
-        + (", ".join(f"{c['topic']} {c['delta_minutes']:+d} min" for c in changes if "topic" in c) or "no minute changes")
-        + "."
-    )
+    moved = ", ".join(
+        f"{c['topic']} {c['delta_minutes']:+d} min" for c in changes if "topic" in c
+    ) or "no minute changes"
+    if trigger == "upload":
+        reason = f"Plan updated after new course material was uploaded; {moved}."
+    else:
+        reason = f"Plan updated from new quiz mastery evidence; {moved}."
     return {"changes": changes, "reason_text": reason}
 
 
@@ -149,7 +153,7 @@ def replan(
             else None
         )
         current = build_schedule(db, course_id, effective_exam)
-        diff = plan_diff(previous_plan, current)
+        diff = plan_diff(previous_plan, current, trigger)
         version = (int(prev["version"]) + 1) if prev and prev["version"].isdigit() else 1
         now = db.utcnow()
         conn.execute("BEGIN IMMEDIATE")

@@ -49,6 +49,29 @@ class QuestionRepair(BaseModel):
     question: QuestionDraft
 
 
+class TopicList(BaseModel):
+    """Validated topic names extracted from uploaded course material."""
+
+    topics: List[str]
+
+    @field_validator("topics")
+    @classmethod
+    def _validate_topics(cls, v: List[str]) -> List[str]:
+        cleaned: List[str] = []
+        seen: set[str] = set()
+        for raw in v:
+            name = " ".join(str(raw).split()).strip(" -:;")
+            if not (2 <= len(name) <= 80):
+                raise ValueError("each topic must be between 2 and 80 characters")
+            key = name.casefold()
+            if key not in seen:
+                seen.add(key)
+                cleaned.append(name)
+        if not (1 <= len(cleaned) <= 8):
+            raise ValueError("between 1 and 8 topics are required")
+        return cleaned
+
+
 # --- JudgeVerdict ---
 
 class JudgeVerdict(BaseModel):

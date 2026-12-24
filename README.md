@@ -70,6 +70,10 @@ graph TD
 4. Open the **Plan** tab to see the day-by-day schedule and the reason the plan changed after grading.
 5. Open **Verifier probe** to run a deliberately false claim citing a real sentence through the same pipeline; the fact-checker rejects it. Use **Reset demo** to restore the starting state.
 
+### Use your own PDFs
+
+Create a course in the left panel (or upload a PDF while the demo is active, which starts a separate course and leaves the demo untouched). Topics are derived from PDF headings, or with one validated LLM topic call per upload when no headings are found; the plan is rebuilt after each upload. Use the course selector to switch back to the demo or between your own courses. A new course with no PDFs shows an upload-first state, and answers are never served from cache after a course's documents change.
+
 ## Run locally
 
 ```bash
@@ -99,7 +103,7 @@ CI (`.github/workflows/ci.yml`) runs `ruff check .` and `python -m pytest -q` on
 ## Error handling and known limitations
 
 - **Provider failures** (`LLMTimeout`, `LLMRateLimited`, `LLMUnavailable`, `LLMInvalidOutput`) retry with bounded exponential backoff and map to HTTP 504, 429 (with `Retry-After`), 503, and 502 with clear messages. When the free quota runs out, `QUOTA_EXCEEDED` is shown and cached demo results remain available.
-- **Upload validation**: 10 MB and 40 page limits, `%PDF` magic bytes, encryption, page count, and a 50-character minimum of extractable text; at most 5 documents per course.
+- **Upload validation**: 10 MB and 100 page limits, `%PDF` magic bytes, encryption, page count, and a 50-character minimum of extractable text; at most 5 documents per course.
 - **Groq free-tier limits**: for `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b`, the [official rate-limits page](https://console.groq.com/docs/rate-limits) lists **10 RPM, 100 RPD, 8K TPM, 200K TPD**. An uncached full demo flow uses roughly 7 LLM requests and 13K tokens, so expect about **12–14 full demo runs per day**; demo-course results are cached per workspace so repeated runs do not call the LLM.
 - **Render free tier uses ephemeral disk**: uploaded PDFs, workspace state, and the SQLite database are wiped on restart or redeploy. The preloaded demo course is restored from `seed/demo_course.json` at startup.
 - **Keyword retrieval only**: FTS5 BM25 matches keywords; there is no semantic or embedding-based search.
