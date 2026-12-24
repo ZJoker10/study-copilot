@@ -15,11 +15,12 @@ Tests cover:
 """
 
 import json
+import os
 
 import httpx
 import pytest
 
-from app.config import Settings
+from app.config import Settings, load_env_file
 from app.contracts import (
     BatchJudgeItem,
     Citation,
@@ -505,3 +506,19 @@ def test_extract_pdf_toolarge():
     big_data = b"x" * 20_000_000  # 20MB
     with pytest.raises(PDFTooLarge):
         extract_pdf(big_data, "huge.pdf", max_bytes=1_000_000, max_pages=40)
+
+
+def test_load_env_file_sets_only_missing_values(tmp_path, monkeypatch):
+    monkeypatch.setenv("STUDY_COPILOT_KEEP", "existing")
+    monkeypatch.delenv("STUDY_COPILOT_NEW", raising=False)
+    env_file = tmp_path / "sample.env"
+    env_file.write_text(
+        "# comment\n"
+        "export STUDY_COPILOT_KEEP=overwritten\n"
+        "STUDY_COPILOT_NEW='loaded-value'\n"
+        "INVALID LINE\n",
+        encoding="utf-8",
+    )
+    load_env_file(env_file)
+    assert os.environ["STUDY_COPILOT_KEEP"] == "existing"
+    assert os.environ["STUDY_COPILOT_NEW"] == "loaded-value"
