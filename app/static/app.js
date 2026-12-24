@@ -371,6 +371,7 @@ function renderQuizCard() {
         method: "POST",
         body: JSON.stringify({ question_id: q.id, answer: input.value.trim() }),
       });
+      track(res.run_id);
       const out = el("div", undefined, "card quiz-result");
       if (res.saved) {
         saved = true;

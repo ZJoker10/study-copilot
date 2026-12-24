@@ -25,6 +25,7 @@ def test_index_and_assets():
         assert len(res.content) > 100
     js = client.get("/static/app.js").text
     assert "innerHTML" not in js
+    assert js.count("track(res.run_id)") >= 4
     css = client.get("/static/app.css").text
     for color in ("#E2E8F0", "#FFFFFF", "#1D2140", "#FF47A3", "#00D4FF", "#16875A", "#C4342D"):
         assert color in css
