@@ -34,12 +34,34 @@ from app.pdfutil import (
     extract_pdf,
 )
 from app.prompts import SYSTEM_TOPICS
-from app.textutil import chunk_page_text, wrap_source
+from app.textutil import chunk_page_text, document_display_label, wrap_source
 
 QUOTA_MESSAGE = (
     "The LLM provider's free quota or rate limit has been reached. "
     "Cached demo answers remain available; please try again later or switch providers."
 )
+
+DEMO_EXAMPLES = [
+    "Why can't Dijkstra's algorithm handle negative edge weights?",
+    "What is the time complexity of merge sort?",
+    "What does Big-O notation describe?",
+]
+_TOPIC_EXAMPLE_TEMPLATES = (
+    "Explain {topic} in your own words.",
+    "What are the key ideas in {topic}?",
+    "How would you apply {topic} to a new problem?",
+)
+
+
+def example_questions_from_topics(topics: list[str]) -> list[str]:
+    """Build deterministic example questions from course topics without an LLM call."""
+    names = [name.strip() for name in topics if name and name.strip()]
+    if not names:
+        return []
+    return [
+        template.format(topic=names[index % len(names)])
+        for index, template in enumerate(_TOPIC_EXAMPLE_TEMPLATES)
+    ]
 
 
 class AppError(Exception):
@@ -412,6 +434,24 @@ class Service:
         finally:
             conn.close()
 
+    def _document_labels(self, course_id: int | None) -> dict[str, str]:
+        """Map internal document IDs to the lecture name or uploaded filename."""
+        if course_id is None:
+            return {}
+        conn = self.db.connect()
+        try:
+            rows = conn.execute(
+                "SELECT d.id, d.title, d.filename, d.is_demo FROM documents d "
+                "JOIN course_documents cd ON cd.document_id = d.id WHERE cd.course_id = ?",
+                (course_id,),
+            ).fetchall()
+            return {
+                row["id"]: document_display_label(row["title"], row["filename"], bool(row["is_demo"]))
+                for row in rows
+            }
+        finally:
+            conn.close()
+
     def _require_documents(self, course_id: int) -> None:
         if not self._course_has_documents(course_id):
             raise AppError(400, "NEEDS_UPLOAD", "Upload a PDF to this course before studying.")
@@ -468,10 +508,17 @@ class Service:
             for q in questions:
                 q["rubric"] = json.loads(q.pop("rubric_json") or "[]")
                 q["citations"] = json.loads(q.pop("citations_json") or "[]")
+            if course["is_demo"]:
+                examples = list(DEMO_EXAMPLES)
+            elif docs:
+                examples = example_questions_from_topics([t["name"] for t in topics])
+            else:
+                examples = []
             return {
                 "course": course,
                 "documents": docs,
                 "topics": topics,
+                "examples": examples,
                 "mastery": [dict(r) for r in mastery_rows],
                 "plan": plan_data,
                 "questions": questions,
@@ -569,12 +616,27 @@ class Service:
             return cached
         run_id = self._new_run(workspace_id, course_id, kind)
         seq = 0
+        doc_labels = self._document_labels(course_id)
+
+        def humanize(value: Any) -> Any:
+            if isinstance(value, str):
+                for doc_id, label in doc_labels.items():
+                    value = value.replace(doc_id, label)
+                return value
+            if isinstance(value, dict):
+                return {key: humanize(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [humanize(item) for item in value]
+            return value
 
         def emit(agent: str, from_agent: str | None, action: str, status: str,
                  latency_ms: float | None, summary: str, details: dict | None = None) -> None:
             nonlocal seq
             seq += 1
-            self._trace(run_id, seq, agent, from_agent, action, status, latency_ms, summary, details)
+            self._trace(
+                run_id, seq, agent, from_agent, action, status, latency_ms,
+                humanize(summary), humanize(details) if details is not None else None,
+            )
 
         try:
             if not self.settings.llm_configured and kind in ("ask", "quiz", "grade", "probe"):
@@ -683,7 +745,7 @@ class Service:
             t0 = time.monotonic()
             chunks, context = self._evidence(course_id, question)
             emit("Retrieval", "Orchestrator", "fts5_search", "ok",
-                 (time.monotonic() - t0) * 1000, f"{len(chunks)} chunks", {"doc_ids": [c["doc_id"] for c in chunks]})
+                 (time.monotonic() - t0) * 1000, f"{len(chunks)} chunks", {"sources": [c["doc_id"] for c in chunks]})
             if not context:
                 return {"answerable": False, "answer": "I cannot find the answer in the provided sources.", "citations": []}
             t1 = time.monotonic()

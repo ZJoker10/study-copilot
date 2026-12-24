@@ -9,6 +9,14 @@ def _collapse_ws(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def document_display_label(title: str | None, filename: str | None, is_demo: bool) -> str:
+    """Human-readable source label: demo lecture short name or uploaded filename."""
+    match = re.search(r"Lecture\s+(\d+)", title or "", re.IGNORECASE)
+    if is_demo and match:
+        return f"Lecture {match.group(1)}"
+    return (filename or title or "").strip()
+
+
 def normalize_text(text: str) -> str:
     """Normalize text: NFKC, curly quote/apostrophe/dash normalization, collapse whitespace, casefold.
 

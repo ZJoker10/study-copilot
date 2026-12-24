@@ -1,11 +1,6 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const EXAMPLES = [
-  "Why can't Dijkstra's algorithm handle negative edge weights?",
-  "What is the time complexity of merge sort?",
-  "What does Big-O notation describe?",
-];
 const AGENT_ICONS = {
   Orchestrator: "icon-orchestrator",
   Retrieval: "icon-retrieval",
@@ -106,6 +101,18 @@ function renderCourses(state) {
   }
   select.value = String(state.active_course_id || (state.course && state.course.id) || "");
 }
+function renderExamples(examples) {
+  const box = $("example-questions");
+  clear(box);
+  const items = Array.isArray(examples) ? examples : [];
+  box.classList.toggle("hidden", !items.length);
+  for (const q of items) {
+    const b = el("button", q, "example-chip");
+    b.type = "button";
+    b.addEventListener("click", () => { $("question-input").value = q; });
+    box.appendChild(b);
+  }
+}
 function clearTrace() {
   if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   $("trace-status").textContent = "Waiting for a run…";
@@ -114,6 +121,7 @@ function clearTrace() {
 function renderState(state) {
   setDocLabels(state.documents || []);
   renderCourses(state);
+  renderExamples(state.examples || []);
   $("course-title").textContent = state.course.title;
   $("exam-date").textContent = state.course.exam_date ? `Exam: ${state.course.exam_date}` : "No exam date set";
   $("countdown").textContent = countdownText(state.course.exam_date);
@@ -412,13 +420,6 @@ async function refreshState() {
 }
 
 initTheme();
-const examples = $("example-questions");
-for (const q of EXAMPLES) {
-  const b = el("button", q, "example-chip");
-  b.type = "button";
-  b.addEventListener("click", () => { $("question-input").value = q; });
-  examples.appendChild(b);
-}
 renderQuizCard();
 
 document.querySelectorAll(".tabs button").forEach((btn) => {

@@ -20,7 +20,7 @@ from app.prompts import (
     SYSTEM_JUDGE_PROBE,
     SYSTEM_JUDGE_QUESTIONS_BATCH,
 )
-from app.textutil import normalize_text
+from app.textutil import document_display_label, normalize_text
 
 
 def get_page_text(db: Database, doc_id: str, page: int) -> str | None:
@@ -30,6 +30,20 @@ def get_page_text(db: Database, doc_id: str, page: int) -> str | None:
             "SELECT text FROM pages WHERE document_id = ? AND page_number = ?", (doc_id, page)
         ).fetchone()
         return row["text"] if row else None
+    finally:
+        conn.close()
+
+
+def document_label(db: Database, doc_id: str) -> str:
+    """Resolve an internal document ID to a human-readable lecture or file name."""
+    conn = db.connect()
+    try:
+        row = conn.execute(
+            "SELECT title, filename, is_demo FROM documents WHERE id = ?", (doc_id,)
+        ).fetchone()
+        if not row:
+            return doc_id
+        return document_display_label(row["title"], row["filename"], bool(row["is_demo"])) or doc_id
     finally:
         conn.close()
 
@@ -49,7 +63,8 @@ def check_citations(db: Database, citations: list[Citation]) -> list[str]:
         return ["No citations provided."]
     for c in citations:
         if not quote_on_page(db, c):
-            issues.append(f"Quote not found verbatim on {c.doc_id} page {c.page}.")
+            label = document_label(db, c.doc_id)
+            issues.append(f"Quote not found verbatim on {label} page {c.page}.")
     return issues
 
 

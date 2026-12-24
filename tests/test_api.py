@@ -77,6 +77,11 @@ def test_state_and_workspace_isolation(tmp_path):
     ]
     assert state["plan"]["version"] == 1
     assert isinstance(state["mastery"], list)
+    assert state["examples"] == [
+        "Why can't Dijkstra's algorithm handle negative edge weights?",
+        "What is the time complexity of merge sort?",
+        "What does Big-O notation describe?",
+    ]
     cookie = r1.cookies.get("study_copilot_ws")
     assert cookie
     # A different client with no cookie gets its own workspace
@@ -106,6 +111,9 @@ def test_thin_end_to_end_ask_quiz_grade_probe(tmp_path):
     assert len(ask_events) >= 3
     assert "Quiz" not in {e["agent"] for e in ask_events}
     assert all(e["agent"] in {"Orchestrator", "Retrieval", "Verifier"} for e in ask_events)
+    trace_dump = json.dumps(ask_events)
+    assert "doc_demo_graphs" not in trace_dump
+    assert "Lecture 4" in trace_dump
 
     q = client.post("/api/quiz", json={"count": 2})
     assert q.status_code == 200, q.text
@@ -208,6 +216,7 @@ def test_non_cs_user_course_end_to_end(tmp_path):
     assert state["active_course_id"] == course_id
     assert state["documents"] == []
     assert state["topics"] == []
+    assert state["examples"] == []
     assert state["plan"] is None
     assert state["probe"] is None
     assert state["needs_upload"] is True
@@ -224,6 +233,8 @@ def test_non_cs_user_course_end_to_end(tmp_path):
         "Chloroplasts contain chlorophyll, which absorbs red and blue light.",
         "The light reactions produce ATP and NADPH in the thylakoid membrane.",
         "The Calvin cycle uses ATP and NADPH to fix carbon dioxide into sugar.",
+        "Chapter 2: Cellular Respiration",
+        "Cellular respiration converts glucose and oxygen into ATP, carbon dioxide and water.",
     ]
     up = client.post(
         "/api/upload",
@@ -233,7 +244,7 @@ def test_non_cs_user_course_end_to_end(tmp_path):
     uploaded = up.json()
     assert uploaded["course_id"] == course_id
     assert uploaded["created_course"] is False
-    assert uploaded["topics"] == ["Photosynthesis"]
+    assert uploaded["topics"] == ["Photosynthesis", "Cellular Respiration"]
     assert uploaded["topics_source"] == "headings"
     assert len(llm._calls) == 0  # headings were enough; no topic LLM call
 
@@ -243,7 +254,12 @@ def test_non_cs_user_course_end_to_end(tmp_path):
     assert all(not d["is_demo"] for d in state["documents"])
     doc_id = state["documents"][0]["id"]
     assert doc_id not in demo_doc_ids
-    assert [t["name"] for t in state["topics"]] == ["Photosynthesis"]
+    assert [t["name"] for t in state["topics"]] == ["Photosynthesis", "Cellular Respiration"]
+    assert state["examples"] == [
+        "Explain Photosynthesis in your own words.",
+        "What are the key ideas in Cellular Respiration?",
+        "How would you apply Photosynthesis to a new problem?",
+    ]
     assert state["plan"]["version"] == 1
     assert state["plan"]["trigger"] == "upload"
     assert "Photosynthesis" in json.dumps(state["plan"]["schedule"])
@@ -277,6 +293,9 @@ def test_non_cs_user_course_end_to_end(tmp_path):
     assert answer["cached"] is False
     ask_events = client.get(f"/api/runs/{answer['run_id']}").json()["events"]
     assert "Quiz" not in {e["agent"] for e in ask_events}
+    ask_trace_dump = json.dumps(ask_events)
+    assert doc_id not in ask_trace_dump
+    assert "biology_photosynthesis.pdf" in ask_trace_dump
     answer_call = next(c for c in llm._calls if c["purpose"] == "answer")
     assert "doc_demo" not in answer_call["user"]
     assert doc_id in answer_call["user"]
@@ -290,15 +309,15 @@ def test_non_cs_user_course_end_to_end(tmp_path):
         citations=[citation],
     )
     q2 = QuestionDraft(
-        topic="Photosynthesis",
-        prompt="Where do the light reactions happen?",
-        expected_answer="In the thylakoid membrane.",
+        topic="Cellular Respiration",
+        prompt="What does cellular respiration release?",
+        expected_answer="Carbon dioxide and water.",
         rubric=rubric,
         citations=[
             Citation(
                 doc_id=doc_id,
                 page=1,
-                quote="The light reactions produce ATP and NADPH in the thylakoid membrane.",
+                quote="Cellular respiration converts glucose and oxygen into ATP, carbon dioxide and water.",
             )
         ],
     )
@@ -350,6 +369,51 @@ def test_non_cs_user_course_end_to_end(tmp_path):
     assert state["plan"]["trigger"] == "quiz_graded"
     assert state["plan"]["reason_text"]
     assert state["mastery"] and state["mastery"][0]["name"] == "Photosynthesis"
+
+    def minutes_by_topic(plan):
+        totals = {}
+        for day in plan["schedule"]:
+            for item in day["items"]:
+                totals[item["topic"]] = totals.get(item["topic"], 0) + item["minutes"]
+        return totals
+
+    before_wrong_minutes = minutes_by_topic(state["plan"])
+    second_question_id = quiz_data["questions"][1]["id"]
+    llm.add_item(
+        GradeDraft(
+            rubric_results=[RubricResult(criterion_index=0, points=0, explanation="Incorrect")],
+            awarded_points=0,
+            feedback="Not quite: cellular respiration releases carbon dioxide and water.",
+            missing_points=["Does not state carbon dioxide and water."],
+            citations=[citation],
+        )
+    )
+    llm.add_item(JudgeVerdict(verdict="supported", issues=[]))
+    wrong = client.post(
+        "/api/grade",
+        json={"question_id": second_question_id, "answer": "It happens in the nucleus."},
+    )
+    assert wrong.status_code == 200, wrong.text
+    assert wrong.json()["saved"] is True
+    assert wrong.json()["awarded_points"] == 0
+    assert wrong.json()["plan_version"] == state["plan"]["version"] + 1
+    wrong_events = client.get(f"/api/runs/{wrong.json()['run_id']}").json()["events"]
+    assert {e["agent"] for e in wrong_events} >= {"Quiz", "Verifier", "Planner"}
+    assert doc_id not in json.dumps(wrong_events)
+    final_state = client.get("/api/state").json()
+    assert final_state["plan"]["version"] == state["plan"]["version"] + 1
+    assert final_state["plan"]["trigger"] == "quiz_graded"
+    assert final_state["plan"]["reason_text"]
+    after_wrong_minutes = minutes_by_topic(final_state["plan"])
+    assert after_wrong_minutes["Cellular Respiration"] > before_wrong_minutes["Cellular Respiration"]
+    assert after_wrong_minutes["Photosynthesis"] < before_wrong_minutes["Photosynthesis"]
+    respiration = next(m for m in final_state["mastery"] if m["name"] == "Cellular Respiration")
+    assert respiration["attempts"] == 1
+    assert respiration["points_earned"] == 0
+    assert respiration["points_possible"] == 3
+    active_final = {k: v for k, v in final_state.items() if k != "courses"}
+    for forbidden in ("CS 210", "Dijkstra", "doc_demo", "Lecture 4", "Asymptotic"):
+        assert forbidden not in json.dumps(active_final)
 
 
 def test_grade_rejects_non_integer_question_id(tmp_path):
