@@ -157,6 +157,9 @@ def verify_grade(
     grade: GradeDraft,
     rubric: list[Any],
     source_context: str,
+    *,
+    question: str = "",
+    student_answer: str = "",
 ) -> tuple[bool, list[str]]:
     issues = validate_grade(grade, rubric)
     issues += check_citations(db, grade.citations)
@@ -165,7 +168,9 @@ def verify_grade(
     verdict, judge_issues = _judge(
         llm,
         SYSTEM_JUDGE_GRADE,
-        f"SOURCES:\n{source_context}\n\nRUBRIC:\n{json.dumps([r.model_dump() for r in rubric])}\n\nGRADE:\n{grade.model_dump_json()}",
+        f"SOURCES:\n{source_context}\n\nQUESTION:\n{question}\n\n"
+        f"STUDENT ANSWER:\n{student_answer}\n\nRUBRIC:\n"
+        f"{json.dumps([r.model_dump() for r in rubric])}\n\nGRADE:\n{grade.model_dump_json()}",
     )
     return verdict == "supported", judge_issues
 

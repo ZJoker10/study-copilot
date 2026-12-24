@@ -892,14 +892,20 @@ class Service:
             grade_draft = quiz_agent.grade_answer(self.llm, q_draft, student_answer, context)
             emit("Quiz", "Orchestrator", "grade_answer", "ok", (time.monotonic() - t1) * 1000, "grade drafted")
             t2 = time.monotonic()
-            ok, issues = verifier.verify_grade(self.db, self.llm, grade_draft, rubric_models, context)
+            ok, issues = verifier.verify_grade(
+                self.db, self.llm, grade_draft, rubric_models, context,
+                question=q_draft.prompt, student_answer=student_answer,
+            )
             emit("Verifier", "Quiz", "verify_grade", "ok" if ok else "rejected",
                  (time.monotonic() - t2) * 1000, "; ".join(issues), {"issues": issues})
             if not ok and self.settings.VERIFY_MAX_ATTEMPTS >= 2:
                 grade_draft = quiz_agent.repair_grade(
                     self.llm, grade_draft, issues, q_draft, student_answer, context
                 )
-                ok, issues = verifier.verify_grade(self.db, self.llm, grade_draft, rubric_models, context)
+                ok, issues = verifier.verify_grade(
+                    self.db, self.llm, grade_draft, rubric_models, context,
+                    question=q_draft.prompt, student_answer=student_answer,
+                )
                 emit("Verifier", "Quiz", "verify_grade_repair", "ok" if ok else "rejected", 0.0, "; ".join(issues))
             if not ok:
                 return {"saved": False, "withheld": True, "issues": issues}

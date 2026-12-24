@@ -129,12 +129,19 @@ def test_verifier_grade_arithmetic_and_rejection(tmp_path):
         awarded_points=5, feedback="bad sum", missing_points=[], citations=[GOOD_CITATION],
     )
     llm = FakeLLMProvider()
-    ok, issues = verify_grade(db, llm, wrong, rubric, "source")
+    ok, issues = verify_grade(
+        db, llm, wrong, rubric, "source", question="What weights?", student_answer="Non-negative weights"
+    )
     assert not ok
     assert any("awarded_points" in i for i in issues)
     correct = wrong.model_copy(update={"awarded_points": 3})
     llm.add_item(JudgeVerdict(verdict="supported", issues=[]))
-    assert verify_grade(db, llm, correct, rubric, "source")[0]
+    assert verify_grade(
+        db, llm, correct, rubric, "source", question="What weights?", student_answer="Non-negative weights"
+    )[0]
+    judge_call = llm._calls[-1]
+    assert "What weights?" in judge_call["user"]
+    assert "Non-negative weights" in judge_call["user"]
     assert validate_grade(correct, rubric) == []
 
 
