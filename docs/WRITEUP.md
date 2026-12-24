@@ -14,7 +14,7 @@ Study Copilot is a five-agent pipeline over uploaded PDFs and an original CS 210
 4. **Planner** is pure deterministic Python: mastery-weighted largest-remainder allocation across up to 14 days, plus a plan diff and human-readable "why it changed" text.
 5. **Orchestrator** manages active courses and uploads, derives topics from PDF headings (or one validated LLM call), persists runs and per-handoff trace events in SQLite, maps provider quota errors to friendly messages, caches demo-course results, and enforces workspace and IP rate limits.
 
-Every handoff appears in the right-hand Agent Trace panel with latency, status, and expandable details. Citations open a source-peek modal showing the exact verbatim quote.
+Every handoff appears in the right-hand `AGENT_TRACE.EXE` panel with latency, status, and expandable details where available. Citations open a `SOURCE_PEEK.EXE` window showing the exact verbatim quote.
 
 ## Security and robustness
 
@@ -29,7 +29,7 @@ On Groq's FREE tier (10 RPM, 100 RPD, 8K TPM, 200K TPD), a full uncached demo fl
 
 ## Honest verification demo
 
-The labelled **Verifier integrity probe** submits a deliberately false claim ("Dijkstra's algorithm remains correct on graphs with negative edge weights because it always settles the closest unsettled vertex first.") together with a real quoted sentence from lecture 4 page 4. Deterministic citation checking passes; the LLM judge correctly rejects the claim as unsupported. No natural generation failure is staged.
+The **Test the fact-checker** tab (`SYSTEM_SCAN.EXE`) submits a deliberately false claim ("Dijkstra's algorithm remains correct on graphs with negative edge weights because it always settles the closest unsettled vertex first.") together with a real quoted sentence from lecture 4 page 4. Deterministic citation checking passes; the LLM judge correctly rejects the claim as unsupported and shows `REJECTED`. Use this explicit probe for the rejection demo; do not rely on a natural rejection in Ask. No natural generation failure is staged.
 
 ## What we would improve next
 

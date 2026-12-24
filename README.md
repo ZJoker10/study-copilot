@@ -12,7 +12,9 @@ On Render's free tier the service spins down after inactivity, so the first load
 
 ## The Verifier in action
 
-The screenshot below shows a real Ask run on the live app in the current Study Desk UI: the first answer is **rejected** by the Verifier because a cited quote is not found verbatim on the cited page, the Retrieval step repairs it once, and the second check passes (`supported`). The Agent Trace panel on the right shows each handoff and latency.
+The screenshot below shows a real Ask run on the live app: the first answer is **rejected** by the Verifier because a cited quote is not found verbatim on the cited page, the Retrieval step repairs it once, and the second check passes (`supported`). `AGENT_TRACE.EXE` shows each handoff and latency.
+
+For a reliable rejection demo, use **Test the fact-checker** (`SYSTEM_SCAN.EXE`). It sends a **deliberately false claim** with a real quote through the same pipeline and shows `REJECTED` with the judge's issues. Do not rely on a natural rejection in Ask.
 
 ![Agent trace showing the Verifier rejecting an answer, repairing it, and marking the result supported](docs/verifier-reject-repair.png)
 
@@ -71,15 +73,15 @@ graph TD
 
 ## Try it in 2 minutes
 
-1. Open the [live app](https://study-copilot-xd5s.onrender.com/). The preloaded **CS 210: Algorithms & Data Structures** demo course (four original lecture PDFs, exam date 10 days ahead) loads automatically.
-2. In the **Ask** tab, enter `Why can't Dijkstra's algorithm handle negative edge weights?`, then click the citation to see the quoted passage from the lecture. Watch the Agent Trace panel for the handoffs and latencies.
-3. Open the **Quiz** tab, generate a quiz, and submit an answer. A verified grade saves to the database and creates a new plan version.
-4. Open the **Plan** tab to see the day-by-day schedule and the reason the plan changed after grading.
-5. Open **Test the fact-checker** to run a deliberately false claim citing a real sentence through the same pipeline; the fact-checker rejects it. Use **Reset demo** to restore the preloaded demo course, switch back to it, and clear the demo result cache; your own courses stay in the course selector.
+1. Open the [live app](https://study-copilot-xd5s.onrender.com/). The preloaded **CS 210: Algorithms & Data Structures** demo course (four original lecture PDFs, exam date 10 days ahead) loads automatically in the Y2K cyber-retro UI (`SOURCES.EXE`, `WORKSPACE.EXE`, `AGENT_TRACE.EXE`).
+2. In the **Ask** tab, click an example chip or enter `Why can't Dijkstra's algorithm handle negative edge weights?`, then click the citation to see the quoted passage in `SOURCE_PEEK.EXE`. Watch `AGENT_TRACE.EXE` for the handoffs and latencies.
+3. Open the **Quiz** tab, generate a quiz, and submit an answer. A verified grade shows a **PASS** stamp, saves to the database, and creates a new plan version; a rejected grade shows **RETRY** and does not change the plan.
+4. Open the **Plan** tab to see the day-by-day schedule, topic mastery bars, and the reason the plan changed after grading.
+5. Open **Test the fact-checker** (`SYSTEM_SCAN.EXE`) to run a deliberately false claim citing a real sentence through the same pipeline; the fact-checker shows `REJECTED`. Use this probe for rejection demos instead of relying on a natural Ask rejection. Use **Reset demo** to restore the preloaded demo course, switch back to it, and clear the demo result cache; your own courses stay in the course selector.
 
 ### Use your own PDFs
 
-Create a course in the left panel (or upload a PDF while the demo is active, which starts a separate course and leaves the demo untouched). Topics are derived from PDF headings, or with one validated LLM topic call per upload when no headings are found; the plan is rebuilt after each upload. Use the course selector to switch back to the demo or between your own courses. A new course with no PDFs shows an upload-first state, and answers are never served from cache after a course's documents change.
+Create a course in the left panel (or upload a PDF while the demo is active, which starts a separate course and leaves the demo untouched). Topics are derived from PDF headings, or with one validated LLM topic call per upload when no headings are found; the plan is rebuilt after each upload. Example question chips in the demo are the three CS 210 questions; for your own course they are built deterministically from that course's topics with no extra LLM calls, and stay hidden until the course has a PDF. Use the course selector to switch back to the demo or between your own courses. A new course with no PDFs shows an upload-first state, and answers are never served from cache after a course's documents change.
 
 ## Run locally
 
@@ -91,7 +93,7 @@ cp .env.example .env          # set GROQ_API_KEY (or GEMINI_API_KEY with LLM_PRO
 env -u PYTHONPATH .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Open `http://localhost:8000`; health check at `/healthz`. Unset `PYTHONPATH` locally so inherited ROS2 Jazzy paths do not load `launch_testing` pytest plugins.
+Open `http://localhost:8000`; health check at `/healthz`. The app loads `.env` automatically at startup without overriding existing environment variables. Unset `PYTHONPATH` locally so inherited ROS2 Jazzy paths do not load `launch_testing` pytest plugins.
 
 ### Environment variables
 
