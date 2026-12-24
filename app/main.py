@@ -1,9 +1,11 @@
 """Study Copilot FastAPI application."""
 
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
 from app.services import AppError, Service
@@ -12,6 +14,7 @@ settings = Settings()
 service = Service(settings)
 app = FastAPI(title="Study Copilot", version=settings.APP_VERSION)
 app.state.service = service
+app.mount("/static", StaticFiles(directory=Path(__file__).resolve().parent / "static"), name="static")
 
 COOKIE_NAME = "study_copilot_ws"
 
@@ -62,6 +65,12 @@ async def attach_workspace_cookie(request: Request, call_next):
 @app.get("/healthz")
 def health() -> dict[str, str]:
     return {"status": "ok", "version": settings.APP_VERSION}
+
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> HTMLResponse:
+    html = (Path(__file__).resolve().parent / "templates" / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(content=html)
 
 
 @app.get("/api/state")

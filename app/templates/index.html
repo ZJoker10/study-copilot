@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Study Copilot</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header>
+    <h1>Study Copilot</h1>
+    <p class="tagline">Grounded answers, verified quizzes, adaptive plans</p>
+  </header>
+  <main class="panels">
+    <section class="panel" id="sources-panel" aria-label="Course and sources">
+      <h2>Course &amp; Sources</h2>
+      <p id="course-title" class="course-title">Loading…</p>
+      <p id="exam-date" class="muted"></p>
+      <h3>Documents</h3>
+      <ul id="document-list"></ul>
+      <form id="upload-form">
+        <label for="upload-file">Upload PDF</label>
+        <input id="upload-file" name="file" type="file" accept="application/pdf" required>
+        <button type="submit">Upload</button>
+      </form>
+      <form id="course-form">
+        <label for="course-title-input">New course</label>
+        <input id="course-title-input" type="text" placeholder="Course title" required>
+        <input id="exam-date-input" type="date">
+        <button type="submit">Create</button>
+      </form>
+      <button id="reset-btn" type="button" class="secondary">Reset demo</button>
+    </section>
+
+    <section class="panel" id="center-panel" aria-label="Study workspace">
+      <nav class="tabs" role="tablist">
+        <button type="button" role="tab" data-tab="ask" aria-selected="true">Ask</button>
+        <button type="button" role="tab" data-tab="quiz" aria-selected="false">Quiz</button>
+        <button type="button" role="tab" data-tab="plan" aria-selected="false">Plan</button>
+        <button type="button" role="tab" data-tab="probe" aria-selected="false">Verifier probe</button>
+      </nav>
+
+      <div id="tab-ask" class="tab-content">
+        <form id="ask-form">
+          <label for="question-input">Ask a question about your sources</label>
+          <textarea id="question-input" rows="3" maxlength="500" required></textarea>
+          <button type="submit">Ask</button>
+        </form>
+        <div id="ask-result" class="result" aria-live="polite"></div>
+      </div>
+
+      <div id="tab-quiz" class="tab-content hidden">
+        <form id="quiz-form">
+          <label for="quiz-count">Number of questions</label>
+          <input id="quiz-count" type="number" min="2" max="6" value="4">
+          <label class="checkbox"><input id="quiz-weak" type="checkbox"> Focus weak topics</label>
+          <button type="submit">Generate quiz</button>
+        </form>
+        <div id="quiz-result" class="result" aria-live="polite"></div>
+      </div>
+
+      <div id="tab-plan" class="tab-content hidden">
+        <button id="plan-btn" type="button">Rebuild plan</button>
+        <div id="plan-result" class="result" aria-live="polite"></div>
+      </div>
+
+      <div id="tab-probe" class="tab-content hidden">
+        <p class="muted">Honest integrity probe: a deliberately false claim citing a real sentence, run through the real verifier pipeline.</p>
+        <button id="probe-btn" type="button">Run verifier integrity probe</button>
+        <div id="probe-result" class="result" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <section class="panel" id="trace-panel" aria-label="Agent trace">
+      <h2>Agent Trace</h2>
+      <div id="trace-status" class="muted">Idle</div>
+      <ol id="trace-list"></ol>
+    </section>
+  </main>
+
+  <dialog id="source-modal">
+    <h3 id="source-title">Source peek</h3>
+    <p id="source-body" class="quote"></p>
+    <button id="close-modal" type="button">Close</button>
+  </dialog>
+  <div id="notice" class="notice hidden" role="status" aria-live="polite"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
