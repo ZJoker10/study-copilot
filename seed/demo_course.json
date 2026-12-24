@@ -1,0 +1,347 @@
+{
+  "course": {
+    "title": "CS 210: Algorithms & Data Structures",
+    "is_demo": true
+  },
+  "documents": [
+    {
+      "id": "doc_demo_asymptotics",
+      "title": "Lecture 1: Asymptotic Analysis",
+      "filename": "lecture_1_asymptotics.pdf",
+      "pdf_path": "pdfs/lecture_1_asymptotics.pdf",
+      "sha256": "4f0dd28ce09e2aed85e76edc5e899ed15d92ede3766d599dcc31f2989c247c43",
+      "size_bytes": 6561,
+      "page_count": 4,
+      "pages": [
+        {
+          "page_number": 1,
+          "text": "Lecture 1: Asymptotic Analysis\nLecture 1: Asymptotic Analysis\nWhy Growth Rates Matter\nWhen two algorithms solve the same problem, we need a way to compare their efficiency that\ndoes not depend on the machine, the programming language, or the compiler. Asymptotic\nanalysis focuses on how the running time or memory usage behaves as the input size n grows\nwithout bound. Rather than counting exact seconds, we count how the number of elementary\noperations scales with n.\nThree notations describe this scaling. Big-O notation, written O(g(n)), gives an asymptotic\nupper bound: the algorithm never takes much more than g(n) operations for large inputs.\nBig-Omega notation, Omega(g(n)), gives an asymptotic lower bound: the algorithm takes at\nleast on the order of g(n) operations. Big-Theta notation, Theta(g(n)), is a tight bound,\nmeaning the running time is both O(g(n)) and Omega(g(n)). Formally, f(n) is O(g(n)) when\nthere exist positive constants c and n0 such that 0 <= f(n) <= c*g(n) for every n >= n0.\nWe also distinguish worst-case, average-case, and best-case analysis. Worst-case gives a\nguarantee for every input of size n. Average-case assumes a probability distribution over\ninputs. Best-case describes the most favorable input, which is rarely a useful guarantee. An\nalgorithm with a poor worst case can still be fast on typical data, so the context of the\napplication matters."
+        },
+        {
+          "page_number": 2,
+          "text": "Lecture 1: Asymptotic Analysis\nCommon Growth Classes\nAlgorithms are commonly grouped into a hierarchy of growth rates. Constant time O(1) does\nnot depend on the input size; indexing an array element is the standard example. Logarithmic\ntime O(log n) grows very slowly, as in binary search on a sorted array where each comparison\nhalves the remaining search interval. Linear time O(n) grows in proportion to the input, as\nin a single pass over an array to find a maximum.\nLinearithmic time O(n log n) is the hallmark of efficient comparison-based sorting such as\nmerge sort and heapsort. Quadratic time O(n^2) arises from two nested loops over the whole\ninput, or from comparing every pair of elements. Cubic time O(n^3) appears in naive matrix\nmultiplication. Exponential time O(2^n) appears in brute-force subset enumeration and\nbecomes infeasible even for modest n. Factorial time O(n!) arises when enumerating all\npermutations.\nFor large n the hierarchy is strict: O(1) is faster than O(log n), which is faster than\nO(n), O(n log n), O(n^2), O(n^3), O(2^n), and O(n!). Constants and lower-order terms do not\nchange the asymptotic class. An algorithm taking 1000n + 50 operations is still Theta(n),\nand for large enough n it will beat an algorithm taking 2n^2 operations. Asymptotic analysis\ndescribes the long-run trend, not the crossover point where one implementation overtakes\nanother."
+        },
+        {
+          "page_number": 3,
+          "text": "Lecture 1: Asymptotic Analysis\nRules for Analysing Loops and Sums\nLoop analysis relies on a few reliable rules. A single loop whose iteration count is\nproportional to n contributes Theta(n) work when the loop body is O(1). Sequential loops add\ntheir costs, so a Theta(n) loop followed by a Theta(n log n) loop costs Theta(n + n log n),\nwhich simplifies to Theta(n log n). Nested loops multiply their iteration counts when the\ninner loop always runs the same number of times: two nested loops over n items cost\nTheta(n^2).\nNot every nested loop is quadratic. If the outer loop runs n times but the inner loop runs i\ntimes on iteration i, the total work is the sum of i from 1 to n, which is n(n+1)/2, hence\nTheta(n^2). If the inner loop doubles a variable each time, the inner cost is Theta(log i),\nand summing log i from 1 to n yields Theta(n log n). When a loop variable is multiplied or\ndivided by a constant on each iteration, the number of iterations is logarithmic in n rather\nthan linear.\nFor recurrences that split work into subproblems, we combine the cost of the recursive calls\nwith the cost of dividing and merging. The next page introduces a shortcut for a common\nfamily of such recurrences."
+        },
+        {
+          "page_number": 4,
+          "text": "Lecture 1: Asymptotic Analysis\nRecurrences and the Master Theorem Intuition\nDivide-and-conquer algorithms solve a problem of size n by recursively solving a\nsubproblems, each of size roughly n/b, and then combining the results with f(n) additional\nwork. This gives a recurrence T(n) = a*T(n/b) + f(n). The work at each level of the\nrecursion tree can be summed to find the total.\nThe Master Theorem classifies three common cases by comparing f(n) with n^(log_b a), the\nwork done at the leaves of the recursion tree. If f(n) grows strictly slower than n^(log_b\na), the leaves dominate and T(n) is Theta(n^(log_b a)). If f(n) is of the same order as\nn^(log_b a), every level contributes comparable work and an extra logarithmic factor\nappears: T(n) is Theta(n^(log_b a) log n). If f(n) grows strictly faster and satisfies a\nregularity condition, the root dominates and T(n) is Theta(f(n)).\nFor merge sort, a = 2, b = 2, and f(n) is Theta(n). Since n^(log_2 2) = n, we are in the\nsecond case and T(n) is Theta(n log n). For binary search, a = 1, b = 2, and f(n) is\nTheta(1), so the first case gives Theta(log n). The Master Theorem does not apply to every\nrecurrence, but it covers many practical algorithms and builds intuition about where the\nwork is spent."
+        }
+      ],
+      "chunks": [
+        {
+          "chunk_key": "doc_demo_asymptotics:1:0",
+          "page_number": 1,
+          "chunk_index": 0,
+          "text": "lecture 1: asymptotic analysis lecture 1: asymptotic analysis why growth rates matter when two algorithms solve the same problem, we need a way to compare their efficiency that does not depend on the machine, the programming language, or the compiler. asymptotic analysis focuses on how the running time or memory usage behaves as the input size n grows without bound. rather than counting exact seconds, we count how the number of elementary operations scales with n. three notations describe this scaling. big-o notation, written o(g(n)), gives an asymptotic upper bound: the algorithm never takes much more than g(n) operations for large inputs. big-omega notation, omega(g(n)), gives an asymptotic lower bound: the algorithm takes at least on the order of g(n) operations. big-theta notation, theta(g(n)), is a tight bound, meaning the running time is both o(g(n)) and omega(g(n)). formally, f(n) is o(g(n)) when there exist positive constants c and n0 such that 0 <= f(n) <= c*g(n) for every n >= n0. we also distinguish worst-case, average-case, and best-case analysis. worst-case gives a guarantee for every input of size n. average-case"
+        },
+        {
+          "chunk_key": "doc_demo_asymptotics:1:1",
+          "page_number": 1,
+          "chunk_index": 1,
+          "text": "constants c and n0 such that 0 <= f(n) <= c*g(n) for every n >= n0. we also distinguish worst-case, average-case, and best-case analysis. worst-case gives a guarantee for every input of size n. average-case assumes a probability distribution over inputs. best-case describes the most favorable input, which is rarely a useful guarantee. an algorithm with a poor worst case can still be fast on typical data, so the context of the application matters."
+        },
+        {
+          "chunk_key": "doc_demo_asymptotics:2:0",
+          "page_number": 2,
+          "chunk_index": 0,
+          "text": "lecture 1: asymptotic analysis common growth classes algorithms are commonly grouped into a hierarchy of growth rates. constant time o(1) does not depend on the input size; indexing an array element is the standard example. logarithmic time o(log n) grows very slowly, as in binary search on a sorted array where each comparison halves the remaining search interval. linear time o(n) grows in proportion to the input, as in a single pass over an array to find a maximum. linearithmic time o(n log n) is the hallmark of efficient comparison-based sorting such as merge sort and heapsort. quadratic time o(n^2) arises from two nested loops over the whole input, or from comparing every pair of elements. cubic time o(n^3) appears in naive matrix multiplication. exponential time o(2^n) appears in brute-force subset enumeration and becomes infeasible even for modest n. factorial time o(n!) arises when enumerating all permutations. for large n the hierarchy is strict: o(1) is faster than o(log n), which is faster than o(n), o(n log n), o(n^2), o(n^3), o(2^n), and o(n!). constants and lower-order terms do not change"
+        },
+        {
+          "chunk_key": "doc_demo_asymptotics:2:1",
+          "page_number": 2,
+          "chunk_index": 1,
+          "text": "all permutations. for large n the hierarchy is strict: o(1) is faster than o(log n), which is faster than o(n), o(n log n), o(n^2), o(n^3), o(2^n), and o(n!). constants and lower-order terms do not change the asymptotic class. an algorithm taking 1000n + 50 operations is still theta(n), and for large enough n it will beat an algorithm taking 2n^2 operations. asymptotic analysis describes the long-run trend, not the crossover point where one implementation overtakes another."
+        },
+        {
+          "chunk_key": "doc_demo_asymptotics:3:0",
+          "page_number": 3,
+          "chunk_index": 0,
+          "text": "lecture 1: asymptotic analysis rules for analysing loops and sums loop analysis relies on a few reliable rules. a single loop whose iteration count is proportional to n contributes theta(n) work when the loop body is o(1). sequential loops add their costs, so a theta(n) loop followed by a theta(n log n) loop costs theta(n + n log n), which simplifies to theta(n log n). nested loops multiply their iteration counts when the inner loop always runs the same number of times: two nested loops over n items cost theta(n^2). not every nested loop is quadratic. if the outer loop runs n times but the inner loop runs i times on iteration i, the total work is the sum of i from 1 to n, which is n(n+1)/2, hence theta(n^2). if the inner loop doubles a variable each time, the inner cost is theta(log i), and summing log i from 1 to n yields theta(n log n). when a loop variable is multiplied or divided by a constant on each iteration, the number of iterations is logarithmic in n rather"
+        },
+        {
+          "chunk_key": "doc_demo_asymptotics:3:1",
+          "page_number": 3,
+          "chunk_index": 1,
+          "text": "and summing log i from 1 to n yields theta(n log n). when a loop variable is multiplied or divided by a constant on each iteration, the number of iterations is logarithmic in n rather than linear. for recurrences that split work into subproblems, we combine the cost of the recursive calls with the cost of dividing and merging. the next page introduces a shortcut for a common family of such recurrences."
+        },
+        {
+          "chunk_key": "doc_demo_asymptotics:4:0",
+          "page_number": 4,
+          "chunk_index": 0,
+          "text": "lecture 1: asymptotic analysis recurrences and the master theorem intuition divide-and-conquer algorithms solve a problem of size n by recursively solving a subproblems, each of size roughly n/b, and then combining the results with f(n) additional work. this gives a recurrence t(n) = a*t(n/b) + f(n). the work at each level of the recursion tree can be summed to find the total. the master theorem classifies three common cases by comparing f(n) with n^(log_b a), the work done at the leaves of the recursion tree. if f(n) grows strictly slower than n^(log_b a), the leaves dominate and t(n) is theta(n^(log_b a)). if f(n) is of the same order as n^(log_b a), every level contributes comparable work and an extra logarithmic factor appears: t(n) is theta(n^(log_b a) log n). if f(n) grows strictly faster and satisfies a regularity condition, the root dominates and t(n) is theta(f(n)). for merge sort, a = 2, b = 2, and f(n) is theta(n). since n^(log_2 2) = n, we are in the second case and t(n) is theta(n log n). for binary search, a ="
+        },
+        {
+          "chunk_key": "doc_demo_asymptotics:4:1",
+          "page_number": 4,
+          "chunk_index": 1,
+          "text": "for merge sort, a = 2, b = 2, and f(n) is theta(n). since n^(log_2 2) = n, we are in the second case and t(n) is theta(n log n). for binary search, a = 1, b = 2, and f(n) is theta(1), so the first case gives theta(log n). the master theorem does not apply to every recurrence, but it covers many practical algorithms and builds intuition about where the work is spent."
+        }
+      ]
+    },
+    {
+      "id": "doc_demo_sorting",
+      "title": "Lecture 2: Sorting and Quicksort",
+      "filename": "lecture_2_sorting.pdf",
+      "pdf_path": "pdfs/lecture_2_sorting.pdf",
+      "sha256": "4b39f196cb3f563875dedc7a486cb1c18d8606fc6d587059a3f24d6a82f37928",
+      "size_bytes": 6648,
+      "page_count": 4,
+      "pages": [
+        {
+          "page_number": 1,
+          "text": "Lecture 2: Sorting and Quicksort\nLecture 2: Sorting and Quicksort\nInsertion Sort\nInsertion sort builds a sorted prefix of the array one element at a time. At the start of\neach iteration, the subarray from index 0 through i-1 is already sorted. We take the element\nat index i, called the key, and shift larger elements of the sorted prefix one position to\nthe right until we find the position where the key belongs, then insert it.\nThe algorithm is in-place, requiring only O(1) extra memory, and it is stable: equal\nelements keep their relative order because we only shift elements strictly greater than the\nkey. On an already sorted array, each key is compared once with its predecessor and never\nshifted, so the best-case running time is Theta(n). On a reverse-sorted array, every key\nmust travel to the front of the prefix, giving Theta(n^2) comparisons and shifts. The\naverage case is also Theta(n^2) for random permutations.\nDespite its quadratic worst case, insertion sort is practical for very small arrays and for\nnearly sorted data. Many production sorting implementations switch to insertion sort once a\nrecursive algorithm reduces a subarray below a small threshold, because its low constant\nfactor and cache-friendly sequential access outperform more complex methods on tiny inputs."
+        },
+        {
+          "page_number": 2,
+          "text": "Lecture 2: Sorting and Quicksort\nMerge Sort and Divide-and-Conquer\nMerge sort applies divide-and-conquer in a straightforward way. To sort an array segment,\nsplit it into two halves of nearly equal size, recursively sort each half, and then merge\nthe two sorted halves into one sorted segment. The base case is a segment of length zero or\none, which is already sorted.\nThe merge step uses two pointers, one at the start of each sorted half. At each step it\ncompares the two pointed-to elements, copies the smaller one into an auxiliary buffer, and\nadvances that pointer. When one half is exhausted, the remaining elements of the other half\nare copied verbatim. The merge is linear in the total length of the two halves and is stable\nif ties are resolved by taking from the left half first.\nThe recurrence for merge sort is T(n) = 2T(n/2) + Theta(n), because two subproblems of half\nsize are solved and the merge costs Theta(n). By the Master Theorem this is Theta(n log n)\nin the best, average, and worst cases. The cost is a predictable O(n) auxiliary array, which\nis the main trade-off compared with in-place algorithms. Merge sort is also well suited to\nexternal sorting of data that does not fit in main memory, because sequential reads and\nwrites are efficient on disk."
+        },
+        {
+          "page_number": 3,
+          "text": "Lecture 2: Sorting and Quicksort\nQuicksort Partition and Complexity\nQuicksort is another divide-and-conquer algorithm that avoids the auxiliary array of merge\nsort. It chooses a pivot element, partitions the array so that every element less than or\nequal to the pivot comes before it and every element greater than the pivot comes after it,\nand then recursively sorts the two sides.\nA common partition scheme scans the segment with two pointers. Using the last element as\npivot, one pointer tracks the boundary of elements known to be less than the pivot, and\nanother pointer scans forward, swapping smaller elements into the left region. After the\nscan, the pivot is swapped into its final position. Partitioning a segment of length m takes\nTheta(m) time and O(1) extra space.\nQuicksort's running time depends on how balanced the partitions are. If the pivot is always\nnear the median, the recurrence is T(n) = 2T(n/2) + Theta(n), giving Theta(n log n). If the\npivot is always the smallest or largest element, one side has size zero and the other has\nsize n-1, giving T(n) = T(n-1) + Theta(n) and Theta(n^2). With random pivot selection, the\nexpected running time is Theta(n log n), and the probability of a badly unbalanced sequence\nof pivots is small. Standard quicksort is not stable because swapping can reorder equal\nelements."
+        },
+        {
+          "page_number": 4,
+          "text": "Lecture 2: Sorting and Quicksort\nComparison, Stability, and the Lower Bound\nThe three algorithms illustrate classic trade-offs. Insertion sort is simple, in-place,\nstable, and fast on small or nearly sorted inputs, but quadratic in general. Merge sort\nguarantees Theta(n log n) in every case and is stable, but uses O(n) extra space. Quicksort\nis typically the fastest in practice on random data because it sorts in place with excellent\ncache locality, but its worst case is quadratic unless pivots are chosen carefully, and it\nis not stable. Stability matters when sorting records by one key while preserving their\nprevious order on ties, such as sorting exam submissions by score after sorting by student\nname.\nA fundamental result says that any comparison-based sorting algorithm needs Omega(n log n)\ncomparisons in the worst case. The argument uses a decision tree: each comparison is a\nbinary question, so a tree of depth d has at most 2^d leaves, but sorting n distinct\nelements must distinguish all n! permutations. Since 2^d >= n! and n! grows roughly like\n(n/e)^n, the depth d must be at least Omega(n log n). Merge sort and heapsort match this\nbound, so they are asymptotically optimal among comparison-based algorithms. Non-comparison\nmethods such as counting sort can beat the bound when keys are integers from a small range."
+        }
+      ],
+      "chunks": [
+        {
+          "chunk_key": "doc_demo_sorting:1:0",
+          "page_number": 1,
+          "chunk_index": 0,
+          "text": "lecture 2: sorting and quicksort lecture 2: sorting and quicksort insertion sort insertion sort builds a sorted prefix of the array one element at a time. at the start of each iteration, the subarray from index 0 through i-1 is already sorted. we take the element at index i, called the key, and shift larger elements of the sorted prefix one position to the right until we find the position where the key belongs, then insert it. the algorithm is in-place, requiring only o(1) extra memory, and it is stable: equal elements keep their relative order because we only shift elements strictly greater than the key. on an already sorted array, each key is compared once with its predecessor and never shifted, so the best-case running time is theta(n). on a reverse-sorted array, every key must travel to the front of the prefix, giving theta(n^2) comparisons and shifts. the average case is also theta(n^2) for random permutations. despite its quadratic worst case, insertion sort is practical for very small arrays and for nearly sorted data. many production sorting implementations switch"
+        },
+        {
+          "chunk_key": "doc_demo_sorting:1:1",
+          "page_number": 1,
+          "chunk_index": 1,
+          "text": "comparisons and shifts. the average case is also theta(n^2) for random permutations. despite its quadratic worst case, insertion sort is practical for very small arrays and for nearly sorted data. many production sorting implementations switch to insertion sort once a recursive algorithm reduces a subarray below a small threshold, because its low constant factor and cache-friendly sequential access outperform more complex methods on tiny inputs."
+        },
+        {
+          "chunk_key": "doc_demo_sorting:2:0",
+          "page_number": 2,
+          "chunk_index": 0,
+          "text": "lecture 2: sorting and quicksort merge sort and divide-and-conquer merge sort applies divide-and-conquer in a straightforward way. to sort an array segment, split it into two halves of nearly equal size, recursively sort each half, and then merge the two sorted halves into one sorted segment. the base case is a segment of length zero or one, which is already sorted. the merge step uses two pointers, one at the start of each sorted half. at each step it compares the two pointed-to elements, copies the smaller one into an auxiliary buffer, and advances that pointer. when one half is exhausted, the remaining elements of the other half are copied verbatim. the merge is linear in the total length of the two halves and is stable if ties are resolved by taking from the left half first. the recurrence for merge sort is t(n) = 2t(n/2) + theta(n), because two subproblems of half size are solved and the merge costs theta(n). by the master theorem this is theta(n log n) in the best, average, and worst cases. the cost is"
+        },
+        {
+          "chunk_key": "doc_demo_sorting:2:1",
+          "page_number": 2,
+          "chunk_index": 1,
+          "text": "2t(n/2) + theta(n), because two subproblems of half size are solved and the merge costs theta(n). by the master theorem this is theta(n log n) in the best, average, and worst cases. the cost is a predictable o(n) auxiliary array, which is the main trade-off compared with in-place algorithms. merge sort is also well suited to external sorting of data that does not fit in main memory, because sequential reads and writes are efficient on disk."
+        },
+        {
+          "chunk_key": "doc_demo_sorting:3:0",
+          "page_number": 3,
+          "chunk_index": 0,
+          "text": "lecture 2: sorting and quicksort quicksort partition and complexity quicksort is another divide-and-conquer algorithm that avoids the auxiliary array of merge sort. it chooses a pivot element, partitions the array so that every element less than or equal to the pivot comes before it and every element greater than the pivot comes after it, and then recursively sorts the two sides. a common partition scheme scans the segment with two pointers. using the last element as pivot, one pointer tracks the boundary of elements known to be less than the pivot, and another pointer scans forward, swapping smaller elements into the left region. after the scan, the pivot is swapped into its final position. partitioning a segment of length m takes theta(m) time and o(1) extra space. quicksort's running time depends on how balanced the partitions are. if the pivot is always near the median, the recurrence is t(n) = 2t(n/2) + theta(n), giving theta(n log n). if the pivot is always the smallest or largest element, one side has size zero and the other has size n-1, giving t(n)"
+        },
+        {
+          "chunk_key": "doc_demo_sorting:3:1",
+          "page_number": 3,
+          "chunk_index": 1,
+          "text": "the recurrence is t(n) = 2t(n/2) + theta(n), giving theta(n log n). if the pivot is always the smallest or largest element, one side has size zero and the other has size n-1, giving t(n) = t(n-1) + theta(n) and theta(n^2). with random pivot selection, the expected running time is theta(n log n), and the probability of a badly unbalanced sequence of pivots is small. standard quicksort is not stable because swapping can reorder equal elements."
+        },
+        {
+          "chunk_key": "doc_demo_sorting:4:0",
+          "page_number": 4,
+          "chunk_index": 0,
+          "text": "lecture 2: sorting and quicksort comparison, stability, and the lower bound the three algorithms illustrate classic trade-offs. insertion sort is simple, in-place, stable, and fast on small or nearly sorted inputs, but quadratic in general. merge sort guarantees theta(n log n) in every case and is stable, but uses o(n) extra space. quicksort is typically the fastest in practice on random data because it sorts in place with excellent cache locality, but its worst case is quadratic unless pivots are chosen carefully, and it is not stable. stability matters when sorting records by one key while preserving their previous order on ties, such as sorting exam submissions by score after sorting by student name. a fundamental result says that any comparison-based sorting algorithm needs omega(n log n) comparisons in the worst case. the argument uses a decision tree: each comparison is a binary question, so a tree of depth d has at most 2^d leaves, but sorting n distinct elements must distinguish all n! permutations. since 2^d >= n! and n! grows roughly like (n/e)^n, the depth d must be"
+        },
+        {
+          "chunk_key": "doc_demo_sorting:4:1",
+          "page_number": 4,
+          "chunk_index": 1,
+          "text": "a tree of depth d has at most 2^d leaves, but sorting n distinct elements must distinguish all n! permutations. since 2^d >= n! and n! grows roughly like (n/e)^n, the depth d must be at least omega(n log n). merge sort and heapsort match this bound, so they are asymptotically optimal among comparison-based algorithms. non-comparison methods such as counting sort can beat the bound when keys are integers from a small range."
+        }
+      ]
+    },
+    {
+      "id": "doc_demo_trees",
+      "title": "Lecture 3: Binary Search Trees and AVL Trees",
+      "filename": "lecture_3_trees.pdf",
+      "pdf_path": "pdfs/lecture_3_trees.pdf",
+      "sha256": "a8cbdeedfe4e9e1c235b611bf00ccdd4c270074cac9fbce96aa60ce27300b55d",
+      "size_bytes": 6444,
+      "page_count": 4,
+      "pages": [
+        {
+          "page_number": 1,
+          "text": "Lecture 3: Binary Search Trees and AVL Trees\nLecture 3: Binary Search Trees and AVL Trees\nBST Definition, Search, and Insertion\nA binary search tree is a binary tree in which every node stores a key, and for each node\nall keys in its left subtree are smaller than the node's key while all keys in its right\nsubtree are larger. This ordering property turns the tree into a dynamic dictionary that\nsupports search, insertion, and deletion.\nTo search for a key, start at the root and compare. If the target equals the current key,\nreturn the node. If it is smaller, go to the left child; if larger, go to the right child.\nEach step discards an entire subtree, so the number of visited nodes equals the depth of the\ntarget plus one. Insertion follows the same path until it reaches a missing child, where a\nnew leaf is created with the inserted key.\nThe cost of both operations depends on the height h of the tree: O(h) time. In a balanced\ntree with n nodes, h is Theta(log n) and operations are fast. In the worst case, inserting\nkeys in sorted order produces a chain of n nodes with height n-1, where search degrades to\nTheta(n). This is why balance is central to tree performance."
+        },
+        {
+          "page_number": 2,
+          "text": "Lecture 3: Binary Search Trees and AVL Trees\nDeletion and Traversals\nDeleting a node from a binary search tree must preserve the ordering property and has three\ncases. If the node is a leaf, remove it directly. If it has one child, replace the node with\nthat child. If it has two children, find either the smallest key in the right subtree,\ncalled the in-order successor, or the largest key in the left subtree, copy that key into\nthe node, and recursively delete the successor leaf. Copying a key rather than rewiring two\nsubtrees keeps the implementation simple, and the cost is still O(h).\nTree traversals visit every node in a systematic order, costing Theta(n) time. Pre-order\nvisits the node, then the left subtree, then the right subtree, which is useful for\nserializing a tree structure. In-order visits the left subtree, then the node, then the\nright subtree; for a binary search tree this yields the keys in sorted order. Post-order\nvisits both subtrees before the node, which is useful when freeing nodes or computing\naggregate values that depend on children.\nBreadth-first traversal uses a queue to visit nodes level by level. Depth-first traversal\nuses recursion or an explicit stack. Both visit all n nodes and take Theta(n) time, with\nO(w) auxiliary space for breadth-first where w is the maximum width, and O(h) stack space\nfor depth-first."
+        },
+        {
+          "page_number": 3,
+          "text": "Lecture 3: Binary Search Trees and AVL Trees\nWhy Balance Matters\nHeight is the single most important parameter for binary search tree performance. A tree\nwith n nodes has minimum possible height floor(log2 n) when it is as full as possible, and\nmaximum height n-1 when it degenerates into a linked list. Because search, insertion, and\ndeletion all take O(h) time, an unbalanced tree built from sorted input can be dramatically\nslower than a balanced tree built from the same keys.\nConsider a course of n = 1000 exam topics inserted in alphabetical order into an ordinary\nbinary search tree. Its height is 999, so a lookup may require up to 1000 comparisons. A\nbalanced tree over the same keys has height about 10, so the same lookup needs at most about\n10 comparisons. The difference grows with n: doubling n adds only one comparison to a\nbalanced search but doubles the worst-case chain length of an unbalanced tree.\nBalanced search trees enforce a structural invariant after every update so that height stays\nTheta(log n). The AVL tree was the first such structure; red-black trees and B-trees are\nother common choices. Each maintains a different balance condition and performs local\nrotations to restore it, trading a small amount of extra bookkeeping or pointer adjustment\nfor a logarithmic height guarantee."
+        },
+        {
+          "page_number": 4,
+          "text": "Lecture 3: Binary Search Trees and AVL Trees\nAVL Trees and Rotations\nAn AVL tree requires that at every node the heights of the left and right subtrees differ by\nat most one. This balance factor is defined as height(left) minus height(right) and must be\nin the set {-1, 0, +1}. After an insertion or deletion, only nodes on the path from the\nmodified node to the root can become unbalanced, and we walk back up that path updating\nheights and repairing the first violation.\nA violation is repaired by rotations, which rearrange local pointers while preserving\nin-order key order. When the imbalance is outside, meaning a node's left subtree is too tall\nbecause of an insertion into the left child's left subtree, a single right rotation lifts\nthe left child above the node. The mirror case uses a single left rotation. When the\nimbalance is inside, meaning insertion occurred into the left child's right subtree, a left\nrotation on the child followed by a right rotation on the node restores balance; the mirror\nuses a right rotation followed by a left rotation.\nEach rotation takes O(1) time. An insertion needs at most one single or double rotation,\nwhile a deletion may require rotations at several ancestors, though still at most O(log n)\nin total. Because an AVL tree keeps height bounded by approximately 1.44 log2 n, all\ndictionary operations run in O(log n) worst-case time."
+        }
+      ],
+      "chunks": [
+        {
+          "chunk_key": "doc_demo_trees:1:0",
+          "page_number": 1,
+          "chunk_index": 0,
+          "text": "lecture 3: binary search trees and avl trees lecture 3: binary search trees and avl trees bst definition, search, and insertion a binary search tree is a binary tree in which every node stores a key, and for each node all keys in its left subtree are smaller than the node's key while all keys in its right subtree are larger. this ordering property turns the tree into a dynamic dictionary that supports search, insertion, and deletion. to search for a key, start at the root and compare. if the target equals the current key, return the node. if it is smaller, go to the left child; if larger, go to the right child. each step discards an entire subtree, so the number of visited nodes equals the depth of the target plus one. insertion follows the same path until it reaches a missing child, where a new leaf is created with the inserted key. the cost of both operations depends on the height h of the tree: o(h) time. in a balanced tree with n nodes, h is theta(log"
+        },
+        {
+          "chunk_key": "doc_demo_trees:1:1",
+          "page_number": 1,
+          "chunk_index": 1,
+          "text": "where a new leaf is created with the inserted key. the cost of both operations depends on the height h of the tree: o(h) time. in a balanced tree with n nodes, h is theta(log n) and operations are fast. in the worst case, inserting keys in sorted order produces a chain of n nodes with height n-1, where search degrades to theta(n). this is why balance is central to tree performance."
+        },
+        {
+          "chunk_key": "doc_demo_trees:2:0",
+          "page_number": 2,
+          "chunk_index": 0,
+          "text": "lecture 3: binary search trees and avl trees deletion and traversals deleting a node from a binary search tree must preserve the ordering property and has three cases. if the node is a leaf, remove it directly. if it has one child, replace the node with that child. if it has two children, find either the smallest key in the right subtree, called the in-order successor, or the largest key in the left subtree, copy that key into the node, and recursively delete the successor leaf. copying a key rather than rewiring two subtrees keeps the implementation simple, and the cost is still o(h). tree traversals visit every node in a systematic order, costing theta(n) time. pre-order visits the node, then the left subtree, then the right subtree, which is useful for serializing a tree structure. in-order visits the left subtree, then the node, then the right subtree; for a binary search tree this yields the keys in sorted order. post-order visits both subtrees before the node, which is useful when freeing nodes or computing aggregate values that depend on"
+        },
+        {
+          "chunk_key": "doc_demo_trees:2:1",
+          "page_number": 2,
+          "chunk_index": 1,
+          "text": "the right subtree; for a binary search tree this yields the keys in sorted order. post-order visits both subtrees before the node, which is useful when freeing nodes or computing aggregate values that depend on children. breadth-first traversal uses a queue to visit nodes level by level. depth-first traversal uses recursion or an explicit stack. both visit all n nodes and take theta(n) time, with o(w) auxiliary space for breadth-first where w is the maximum width, and o(h) stack space for depth-first."
+        },
+        {
+          "chunk_key": "doc_demo_trees:3:0",
+          "page_number": 3,
+          "chunk_index": 0,
+          "text": "lecture 3: binary search trees and avl trees why balance matters height is the single most important parameter for binary search tree performance. a tree with n nodes has minimum possible height floor(log2 n) when it is as full as possible, and maximum height n-1 when it degenerates into a linked list. because search, insertion, and deletion all take o(h) time, an unbalanced tree built from sorted input can be dramatically slower than a balanced tree built from the same keys. consider a course of n = 1000 exam topics inserted in alphabetical order into an ordinary binary search tree. its height is 999, so a lookup may require up to 1000 comparisons. a balanced tree over the same keys has height about 10, so the same lookup needs at most about 10 comparisons. the difference grows with n: doubling n adds only one comparison to a balanced search but doubles the worst-case chain length of an unbalanced tree. balanced search trees enforce a structural invariant after every update so that height stays theta(log n). the avl tree was the"
+        },
+        {
+          "chunk_key": "doc_demo_trees:3:1",
+          "page_number": 3,
+          "chunk_index": 1,
+          "text": "to a balanced search but doubles the worst-case chain length of an unbalanced tree. balanced search trees enforce a structural invariant after every update so that height stays theta(log n). the avl tree was the first such structure; red-black trees and b-trees are other common choices. each maintains a different balance condition and performs local rotations to restore it, trading a small amount of extra bookkeeping or pointer adjustment for a logarithmic height guarantee."
+        },
+        {
+          "chunk_key": "doc_demo_trees:4:0",
+          "page_number": 4,
+          "chunk_index": 0,
+          "text": "lecture 3: binary search trees and avl trees avl trees and rotations an avl tree requires that at every node the heights of the left and right subtrees differ by at most one. this balance factor is defined as height(left) minus height(right) and must be in the set {-1, 0, +1}. after an insertion or deletion, only nodes on the path from the modified node to the root can become unbalanced, and we walk back up that path updating heights and repairing the first violation. a violation is repaired by rotations, which rearrange local pointers while preserving in-order key order. when the imbalance is outside, meaning a node's left subtree is too tall because of an insertion into the left child's left subtree, a single right rotation lifts the left child above the node. the mirror case uses a single left rotation. when the imbalance is inside, meaning insertion occurred into the left child's right subtree, a left rotation on the child followed by a right rotation on the node restores balance; the mirror uses a right rotation followed by"
+        },
+        {
+          "chunk_key": "doc_demo_trees:4:1",
+          "page_number": 4,
+          "chunk_index": 1,
+          "text": "is inside, meaning insertion occurred into the left child's right subtree, a left rotation on the child followed by a right rotation on the node restores balance; the mirror uses a right rotation followed by a left rotation. each rotation takes o(1) time. an insertion needs at most one single or double rotation, while a deletion may require rotations at several ancestors, though still at most o(log n) in total. because an avl tree keeps height bounded by approximately 1.44 log2 n, all dictionary operations run in o(log n) worst-case time."
+        }
+      ]
+    },
+    {
+      "id": "doc_demo_graphs",
+      "title": "Lecture 4: Graph Algorithms and Shortest Paths",
+      "filename": "lecture_4_graphs.pdf",
+      "pdf_path": "pdfs/lecture_4_graphs.pdf",
+      "sha256": "a54659fbb2795ef38f712491b28b00a4231604715e20a2ba0fd2731b0560acdc",
+      "size_bytes": 6832,
+      "page_count": 4,
+      "pages": [
+        {
+          "page_number": 1,
+          "text": "Lecture 4: Graph Algorithms and Shortest Paths\nLecture 4: Graph Algorithms and Shortest Paths\nGraph Representations and Terminology\nA graph G consists of a set of vertices V and a set of edges E connecting pairs of vertices.\nIn an undirected graph edges have no orientation; in a directed graph, or digraph, each edge\nis an ordered pair from one vertex to another. A weighted graph attaches a numerical weight\nto every edge, which might represent distance, travel time, or cost. A path is a sequence of\nvertices linked by consecutive edges, and its length is the number of edges, or the sum of\nweights in a weighted graph.\nTwo standard representations store graphs in memory. An adjacency list keeps, for each\nvertex, a list of its neighbors (and edge weights when present). It uses O(V + E) space and\nis efficient for sparse graphs where E is much smaller than V squared. An adjacency matrix\nis a V by V array where entry i,j records whether an edge from i to j exists, plus its\nweight if any. It uses O(V^2) space, so it is preferable only for dense graphs or when\nconstant-time edge lookup is needed.\nThe degree of a vertex is the number of incident edges; in a directed graph we distinguish\nin-degree and out-degree. A graph is connected if there is a path between every pair of\nvertices in the undirected case. A directed graph is strongly connected if every vertex can\nreach every other vertex."
+        },
+        {
+          "page_number": 2,
+          "text": "Lecture 4: Graph Algorithms and Shortest Paths\nBreadth-First and Depth-First Search\nBreadth-first search, or BFS, explores a graph layer by layer from a chosen source vertex.\nIt uses a FIFO queue: enqueue the source, then repeatedly dequeue a vertex and enqueue all\nof its previously undiscovered neighbors. A visited set or color mark prevents revisiting\nvertices and guarantees that every vertex and edge is examined at most once, giving Theta(V\n+ E) time.\nBFS discovers vertices in nondecreasing order of the number of edges from the source. In an\nunweighted graph, the first time a vertex is discovered gives a shortest path from the\nsource in terms of edge count, and recording a parent pointer for each discovery lets us\nreconstruct that path. BFS is therefore the standard algorithm for shortest paths on\nunweighted graphs and for finding all vertices within a fixed hop distance.\nDepth-first search, or DFS, explores as far as possible along one branch before\nbacktracking. It can be implemented recursively or with a LIFO stack, and also runs in\nTheta(V + E) time. DFS records discovery and finish times for each vertex, which supports\nclassifying edges, detecting cycles, and computing topological order. In a directed acyclic\ngraph, finishing time decreases along edges of a DFS forest, so sorting vertices by\ndecreasing finish time yields a topological ordering."
+        },
+        {
+          "page_number": 3,
+          "text": "Lecture 4: Graph Algorithms and Shortest Paths\nTopological Sort and Shortest Paths Overview\nA topological ordering of a directed acyclic graph, or DAG, lists every vertex before all\nvertices it points to. Such an order exists exactly when the graph has no directed cycle. It\nis useful for scheduling tasks with prerequisites, resolving compilation dependencies, and\nevaluating expressions. One algorithm repeatedly removes a vertex with in-degree zero and\nappends it to the order, decrementing in-degrees of its neighbors; another uses the\ndecreasing finish times of DFS. Both run in Theta(V + E) time.\nShortest-path problems ask for the minimum-weight path between vertices in a weighted graph.\nThe choice of algorithm depends on the properties of the edge weights. When all edges have\nunit weight, BFS solves single-source shortest paths in Theta(V + E). When all edge weights\nare non-negative, Dijkstra's algorithm solves the single-source problem efficiently using a\npriority queue. When negative edge weights are allowed, Dijkstra's algorithm can fail, and\nBellman-Ford is needed instead.\nBellman-Ford relaxes every edge V-1 times, giving O(V*E) running time, and can additionally\ndetect a negative-weight cycle reachable from the source by checking whether any edge can\nstill be relaxed on the V-th pass. Its slower runtime is the price paid for handling\nnegative weights safely."
+        },
+        {
+          "page_number": 4,
+          "text": "Lecture 4: Graph Algorithms and Shortest Paths\nDijkstra's Algorithm and Negative Weights\nDijkstra's algorithm maintains a set of unsettled vertices with tentative distance estimates\nfrom the source and repeatedly extracts the vertex with the smallest tentative distance. It\nthen relaxes every outgoing edge from that vertex, lowering a neighbor's estimate when a\nshorter route is found. With a binary min-heap the running time is O((V + E) log V). The\ncorrectness argument relies on the extracted vertex already having its final shortest\ndistance, which holds only when every edge weight is non-negative.\nDijkstra's algorithm requires all edge weights to be non-negative. If a graph contains a\nnegative edge, a vertex that has already been settled may later become reachable through a\ncheaper path that passes through the negative edge, but Dijkstra never revisits settled\nvertices. For example, consider edges from source S to A of weight 4, S to B of weight 5,\nand B to A of weight -3. Dijkstra settles A at distance 4 before settling B, then computes a\nbetter route S to B to A with total distance 2, yet A is never updated because it is already\nsettled.\nWhen negative weights are present, Bellman-Ford is the appropriate alternative, provided\nthere is no reachable negative-weight cycle. If a negative-weight cycle exists, no finite\nshortest path is defined because looping around the cycle reduces the total weight without\nbound. In practice, many routing problems have strictly non-negative weights such as\ndistances or travel times, where Dijkstra's algorithm is both correct and fast."
+        }
+      ],
+      "chunks": [
+        {
+          "chunk_key": "doc_demo_graphs:1:0",
+          "page_number": 1,
+          "chunk_index": 0,
+          "text": "lecture 4: graph algorithms and shortest paths lecture 4: graph algorithms and shortest paths graph representations and terminology a graph g consists of a set of vertices v and a set of edges e connecting pairs of vertices. in an undirected graph edges have no orientation; in a directed graph, or digraph, each edge is an ordered pair from one vertex to another. a weighted graph attaches a numerical weight to every edge, which might represent distance, travel time, or cost. a path is a sequence of vertices linked by consecutive edges, and its length is the number of edges, or the sum of weights in a weighted graph. two standard representations store graphs in memory. an adjacency list keeps, for each vertex, a list of its neighbors (and edge weights when present). it uses o(v + e) space and is efficient for sparse graphs where e is much smaller than v squared. an adjacency matrix is a v by v array where entry i,j records whether an edge from i to j exists, plus its weight if any. it"
+        },
+        {
+          "chunk_key": "doc_demo_graphs:1:1",
+          "page_number": 1,
+          "chunk_index": 1,
+          "text": "where e is much smaller than v squared. an adjacency matrix is a v by v array where entry i,j records whether an edge from i to j exists, plus its weight if any. it uses o(v^2) space, so it is preferable only for dense graphs or when constant-time edge lookup is needed. the degree of a vertex is the number of incident edges; in a directed graph we distinguish in-degree and out-degree. a graph is connected if there is a path between every pair of vertices in the undirected case. a directed graph is strongly connected if every vertex can reach every other vertex."
+        },
+        {
+          "chunk_key": "doc_demo_graphs:2:0",
+          "page_number": 2,
+          "chunk_index": 0,
+          "text": "lecture 4: graph algorithms and shortest paths breadth-first and depth-first search breadth-first search, or bfs, explores a graph layer by layer from a chosen source vertex. it uses a fifo queue: enqueue the source, then repeatedly dequeue a vertex and enqueue all of its previously undiscovered neighbors. a visited set or color mark prevents revisiting vertices and guarantees that every vertex and edge is examined at most once, giving theta(v + e) time. bfs discovers vertices in nondecreasing order of the number of edges from the source. in an unweighted graph, the first time a vertex is discovered gives a shortest path from the source in terms of edge count, and recording a parent pointer for each discovery lets us reconstruct that path. bfs is therefore the standard algorithm for shortest paths on unweighted graphs and for finding all vertices within a fixed hop distance. depth-first search, or dfs, explores as far as possible along one branch before backtracking. it can be implemented recursively or with a lifo stack, and also runs in theta(v + e) time. dfs records discovery"
+        },
+        {
+          "chunk_key": "doc_demo_graphs:2:1",
+          "page_number": 2,
+          "chunk_index": 1,
+          "text": "depth-first search, or dfs, explores as far as possible along one branch before backtracking. it can be implemented recursively or with a lifo stack, and also runs in theta(v + e) time. dfs records discovery and finish times for each vertex, which supports classifying edges, detecting cycles, and computing topological order. in a directed acyclic graph, finishing time decreases along edges of a dfs forest, so sorting vertices by decreasing finish time yields a topological ordering."
+        },
+        {
+          "chunk_key": "doc_demo_graphs:3:0",
+          "page_number": 3,
+          "chunk_index": 0,
+          "text": "lecture 4: graph algorithms and shortest paths topological sort and shortest paths overview a topological ordering of a directed acyclic graph, or dag, lists every vertex before all vertices it points to. such an order exists exactly when the graph has no directed cycle. it is useful for scheduling tasks with prerequisites, resolving compilation dependencies, and evaluating expressions. one algorithm repeatedly removes a vertex with in-degree zero and appends it to the order, decrementing in-degrees of its neighbors; another uses the decreasing finish times of dfs. both run in theta(v + e) time. shortest-path problems ask for the minimum-weight path between vertices in a weighted graph. the choice of algorithm depends on the properties of the edge weights. when all edges have unit weight, bfs solves single-source shortest paths in theta(v + e). when all edge weights are non-negative, dijkstra's algorithm solves the single-source problem efficiently using a priority queue. when negative edge weights are allowed, dijkstra's algorithm can fail, and bellman-ford is needed instead. bellman-ford relaxes every edge v-1 times, giving o(v*e) running time, and can additionally detect a"
+        },
+        {
+          "chunk_key": "doc_demo_graphs:3:1",
+          "page_number": 3,
+          "chunk_index": 1,
+          "text": "efficiently using a priority queue. when negative edge weights are allowed, dijkstra's algorithm can fail, and bellman-ford is needed instead. bellman-ford relaxes every edge v-1 times, giving o(v*e) running time, and can additionally detect a negative-weight cycle reachable from the source by checking whether any edge can still be relaxed on the v-th pass. its slower runtime is the price paid for handling negative weights safely."
+        },
+        {
+          "chunk_key": "doc_demo_graphs:4:0",
+          "page_number": 4,
+          "chunk_index": 0,
+          "text": "lecture 4: graph algorithms and shortest paths dijkstra's algorithm and negative weights dijkstra's algorithm maintains a set of unsettled vertices with tentative distance estimates from the source and repeatedly extracts the vertex with the smallest tentative distance. it then relaxes every outgoing edge from that vertex, lowering a neighbor's estimate when a shorter route is found. with a binary min-heap the running time is o((v + e) log v). the correctness argument relies on the extracted vertex already having its final shortest distance, which holds only when every edge weight is non-negative. dijkstra's algorithm requires all edge weights to be non-negative. if a graph contains a negative edge, a vertex that has already been settled may later become reachable through a cheaper path that passes through the negative edge, but dijkstra never revisits settled vertices. for example, consider edges from source s to a of weight 4, s to b of weight 5, and b to a of weight -3. dijkstra settles a at distance 4 before settling b, then computes a better route s to b to a with"
+        },
+        {
+          "chunk_key": "doc_demo_graphs:4:1",
+          "page_number": 4,
+          "chunk_index": 1,
+          "text": "weight 4, s to b of weight 5, and b to a of weight -3. dijkstra settles a at distance 4 before settling b, then computes a better route s to b to a with total distance 2, yet a is never updated because it is already settled. when negative weights are present, bellman-ford is the appropriate alternative, provided there is no reachable negative-weight cycle. if a negative-weight cycle exists, no finite shortest path is defined because looping around the cycle reduces the total weight without bound. in practice, many routing problems have strictly non-negative weights such as distances or travel times, where dijkstra's algorithm is both correct and fast."
+        }
+      ]
+    }
+  ],
+  "topics": [
+    {
+      "name": "Asymptotic Analysis",
+      "position": 0,
+      "pages_hint": "Lecture 1, pages 1-4"
+    },
+    {
+      "name": "Sorting and Quicksort",
+      "position": 1,
+      "pages_hint": "Lecture 2, pages 1-4"
+    },
+    {
+      "name": "Binary Search Trees and AVL Trees",
+      "position": 2,
+      "pages_hint": "Lecture 3, pages 1-4"
+    },
+    {
+      "name": "Graphs and Shortest Paths",
+      "position": 3,
+      "pages_hint": "Lecture 4, pages 1-4"
+    }
+  ],
+  "probe": {
+    "claim": "Dijkstra's algorithm remains correct on graphs with negative edge weights because it always settles the closest unsettled vertex first.",
+    "citation": {
+      "doc_id": "doc_demo_graphs",
+      "page": 4,
+      "quote": "Dijkstra's algorithm requires all edge weights to be non-negative."
+    }
+  },
+  "retrieval": "fts5_only"
+}
