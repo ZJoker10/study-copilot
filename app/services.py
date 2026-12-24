@@ -1,0 +1,699 @@
+"""Application services: workspace, demo seed, rate limits, and agent workflows."""
+
+import json
+import secrets
+import time
+from collections import defaultdict, deque
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any, Callable
+
+from app.agents import planner, retrieval, verifier
+from app.agents import quiz as quiz_agent
+from app.config import Settings
+from app.contracts import Citation, GroundedAnswer, QuestionDraft, RubricCriterion
+from app.db import Database
+from app.llm.base import (
+    BaseLLM,
+    LLMError,
+    LLMInvalidOutput,
+    LLMRateLimited,
+    LLMTimeout,
+)
+from app.llm.groq import create_provider
+from app.pdfutil import (
+    PDFEncrypted,
+    PDFNotPDF,
+    PDFScanned,
+    PDFTooLarge,
+    PDFTooManyPages,
+    PDFUnreadable,
+    extract_pdf,
+)
+from app.prompts import (
+    SYSTEM_ANSWER,
+    SYSTEM_REPAIR_ANSWER,
+)
+from app.textutil import chunk_page_text
+
+QUOTA_MESSAGE = (
+    "The LLM provider's free quota or rate limit has been reached. "
+    "Cached demo answers remain available; please try again later or switch providers."
+)
+
+
+class AppError(Exception):
+    def __init__(self, status_code: int, code: str, message: str, retry_after: int | None = None):
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.retry_after = retry_after
+        super().__init__(message)
+
+
+def _friendly_llm_error(exc: LLMError) -> AppError:
+    if isinstance(exc, LLMRateLimited):
+        return AppError(429, "QUOTA_EXCEEDED", QUOTA_MESSAGE, retry_after=int(exc.retry_after or 5))
+    if isinstance(exc, LLMTimeout):
+        return AppError(504, "LLM_TIMEOUT", "The LLM provider timed out. Please retry.")
+    if isinstance(exc, LLMInvalidOutput):
+        return AppError(502, "LLM_INVALID_OUTPUT", "The LLM returned invalid structured output.")
+    return AppError(
+        503,
+        "LLM_UNAVAILABLE",
+        "The LLM provider is unavailable or no API key is configured. "
+        "Set GROQ_API_KEY (or GEMINI_API_KEY with LLM_PROVIDER=gemini).",
+    )
+
+
+class Service:
+    def __init__(self, settings: Settings, llm: BaseLLM | None = None):
+        self.settings = settings
+        self.db = Database(path=settings.db_path)
+        self.llm = llm or create_provider(settings)
+        self._runs: dict[str, deque[float]] = defaultdict(deque)
+        self._uploads: dict[str, deque[float]] = defaultdict(deque)
+        self._demo_cache: dict[tuple, dict[str, Any]] = {}
+        self._ensure_demo_documents()
+
+    # ---- Rate limits ---------------------------------------------------------
+
+    def check_rate(self, scope: str, key: str, limit: int, window_s: float, bucket: dict) -> None:
+        now = time.monotonic()
+        q = bucket[f"{scope}:{key}"]
+        while q and now - q[0] > window_s:
+            q.popleft()
+        if len(q) >= limit:
+            retry = max(1, int(window_s - (now - q[0])) + 1)
+            raise AppError(429, "RATE_LIMITED", f"Too many requests. Retry in {retry}s.", retry_after=retry)
+        q.append(now)
+
+    def check_run_rate(self, workspace_id: int, ip: str) -> None:
+        self.check_rate("ws", str(workspace_id), self.settings.RATE_RUNS_PER_MIN_WORKSPACE, 60, self._runs)
+        self.check_rate("ip", ip, self.settings.RATE_RUNS_PER_MIN_IP, 60, self._runs)
+
+    def check_upload_rate(self, ip: str) -> None:
+        self.check_rate("upload", ip, self.settings.RATE_UPLOADS_PER_10MIN_IP, 600, self._uploads)
+
+    # ---- Workspace & seed ----------------------------------------------------
+
+    def get_or_create_workspace(self, token: str | None) -> tuple[int, str, bool]:
+        conn = self.db.connect()
+        try:
+            if token:
+                row = conn.execute("SELECT id, token FROM workspaces WHERE token = ?", (token,)).fetchone()
+                if row:
+                    conn.execute("UPDATE workspaces SET last_seen_at = ? WHERE id = ?", (self.db.utcnow(), row["id"]))
+                    conn.commit()
+                    return row["id"], row["token"], False
+            new_token = secrets.token_hex(16)
+            cur = conn.execute(
+                "INSERT INTO workspaces (token, created_at, last_seen_at) VALUES (?, ?, ?)",
+                (new_token, self.db.utcnow(), self.db.utcnow()),
+            )
+            conn.commit()
+            return cur.lastrowid, new_token, True
+        finally:
+            conn.close()
+
+    def _ensure_demo_documents(self) -> None:
+        """Load shared read-only demo documents once at startup."""
+        bundle_path = self.settings.SEED_DIR / "demo_course.json"
+        if not bundle_path.exists():
+            return
+        bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+        conn = self.db.connect()
+        try:
+            for doc in bundle["documents"]:
+                exists = conn.execute("SELECT 1 FROM documents WHERE id = ?", (doc["id"],)).fetchone()
+                if exists:
+                    continue
+                conn.execute(
+                    "INSERT INTO documents (id, title, filename, storage_path, sha256, page_count, "
+                    "size_bytes, is_demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)",
+                    (
+                        doc["id"], doc["title"], doc["filename"],
+                        str(self.settings.SEED_DIR / doc["pdf_path"]),
+                        doc["sha256"], doc["page_count"], doc["size_bytes"], self.db.utcnow(),
+                    ),
+                )
+                for page in doc["pages"]:
+                    conn.execute(
+                        "INSERT INTO pages (document_id, page_number, text) VALUES (?, ?, ?)",
+                        (doc["id"], page["page_number"], page["text"]),
+                    )
+                for chunk in doc["chunks"]:
+                    conn.execute(
+                        "INSERT INTO chunks (chunk_key, document_id, page_number, chunk_index, text) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (
+                            chunk["chunk_key"], doc["id"], chunk["page_number"],
+                            chunk["chunk_index"], chunk["text"],
+                        ),
+                    )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def demo_bundle(self) -> dict[str, Any] | None:
+        path = self.settings.SEED_DIR / "demo_course.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def clone_demo_course(self, workspace_id: int) -> int:
+        bundle = self.demo_bundle()
+        if bundle is None:
+            raise AppError(500, "SEED_MISSING", "Demo course seed bundle is missing.")
+        exam = (date.today() + timedelta(days=self.settings.DEMO_DAYS_UNTIL_EXAM)).isoformat()
+        conn = self.db.connect()
+        try:
+            existing = conn.execute(
+                "SELECT id FROM courses WHERE workspace_id = ? AND is_demo = 1 ORDER BY id LIMIT 1",
+                (workspace_id,),
+            ).fetchone()
+            if existing:
+                return existing["id"]
+            conn.execute("BEGIN IMMEDIATE")
+            cur = conn.execute(
+                "INSERT INTO courses (workspace_id, title, exam_date, is_demo, created_at) "
+                "VALUES (?, ?, ?, 1, ?)",
+                (workspace_id, bundle["course"]["title"], exam, self.db.utcnow()),
+            )
+            course_id = cur.lastrowid
+            for topic in bundle["topics"]:
+                conn.execute(
+                    "INSERT INTO topics (course_id, name, position, pages_hint) VALUES (?, ?, ?, ?)",
+                    (course_id, topic["name"], topic["position"], topic["pages_hint"]),
+                )
+            for doc in bundle["documents"]:
+                conn.execute(
+                    "INSERT OR IGNORE INTO course_documents (course_id, document_id) VALUES (?, ?)",
+                    (course_id, doc["id"]),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+        planner.replan(self.db, course_id, "initial", exam)
+        return course_id
+
+    def reset_demo(self, workspace_id: int) -> int:
+        conn = self.db.connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("DELETE FROM courses WHERE workspace_id = ? AND is_demo = 1", (workspace_id,))
+            conn.commit()
+        finally:
+            conn.close()
+        self._demo_cache.clear()
+        return self.clone_demo_course(workspace_id)
+
+    def create_course(self, workspace_id: int, title: str, exam_date: str | None) -> int:
+        conn = self.db.connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            cur = conn.execute(
+                "INSERT INTO courses (workspace_id, title, exam_date, is_demo, created_at) "
+                "VALUES (?, ?, ?, 0, ?)",
+                (workspace_id, title[:120], exam_date, self.db.utcnow()),
+            )
+            course_id = cur.lastrowid
+            for pos, name in enumerate(["Core Concepts", "Algorithms", "Analysis", "Applications"]):
+                conn.execute(
+                    "INSERT INTO topics (course_id, name, position) VALUES (?, ?, ?)",
+                    (course_id, name, pos),
+                )
+            conn.commit()
+        finally:
+            conn.close()
+        planner.replan(self.db, course_id, "initial", exam_date)
+        return course_id
+
+    def default_course(self, workspace_id: int) -> int:
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT id FROM courses WHERE workspace_id = ? ORDER BY is_demo DESC, id DESC LIMIT 1",
+                (workspace_id,),
+            ).fetchone()
+        finally:
+            conn.close()
+        return row["id"] if row else self.clone_demo_course(workspace_id)
+
+    def state(self, workspace_id: int) -> dict[str, Any]:
+        conn = self.db.connect()
+        try:
+            course_id = self.default_course(workspace_id)
+            course = dict(conn.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone())
+            docs = [
+                dict(r) for r in conn.execute(
+                    "SELECT d.id, d.title, d.filename, d.page_count, d.is_demo "
+                    "FROM documents d JOIN course_documents cd ON cd.document_id = d.id "
+                    "WHERE cd.course_id = ? ORDER BY d.id", (course_id,)
+                ).fetchall()
+            ]
+            topics = [dict(r) for r in conn.execute(
+                "SELECT id, name, position, pages_hint FROM topics WHERE course_id = ? ORDER BY position",
+                (course_id,),
+            ).fetchall()]
+            plan = conn.execute(
+                "SELECT pv.version, pv.exam_date, pv.schedule_json, pv.summary, pv.trigger, "
+                "pc.reason_text, pv.created_at "
+                "FROM plan_versions pv LEFT JOIN plan_changes pc ON pc.to_version = pv.version "
+                "AND pc.course_id = pv.course_id WHERE pv.course_id = ? ORDER BY pv.id DESC LIMIT 1",
+                (course_id,),
+            ).fetchone()
+            plan_data = None
+            if plan:
+                plan_data = dict(plan)
+                plan_data["version"] = int(plan_data["version"])
+                plan_data["schedule"] = json.loads(plan_data.pop("schedule_json") or "[]")
+            questions = [dict(r) for r in conn.execute(
+                "SELECT q.id, q.position, q.topic, q.prompt, q.expected_answer, q.rubric_json, "
+                "q.citations_json, q.position FROM questions q JOIN quizzes z ON z.id = q.quiz_id "
+                "WHERE z.course_id = ? ORDER BY z.id DESC, q.position LIMIT 8", (course_id,)
+            ).fetchall()]
+            for q in questions:
+                q["rubric"] = json.loads(q.pop("rubric_json") or "[]")
+                q["citations"] = json.loads(q.pop("citations_json") or "[]")
+            return {
+                "course": course, "documents": docs, "topics": topics,
+                "plan": plan_data, "questions": questions,
+                "probe": self.demo_bundle()["probe"] if self.demo_bundle() else None,
+            }
+        finally:
+            conn.close()
+
+    # ---- Runs & traces -------------------------------------------------------
+
+    def _new_run(self, workspace_id: int, course_id: int | None, kind: str) -> str:
+        run_id = secrets.token_hex(8)
+        conn = self.db.connect()
+        try:
+            conn.execute(
+                "INSERT INTO runs (id, workspace_id, course_id, kind, status, created_at, started_at) "
+                "VALUES (?, ?, ?, ?, 'running', ?, ?)",
+                (run_id, workspace_id, course_id, kind, self.db.utcnow(), self.db.utcnow()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return run_id
+
+    def _trace(
+        self, run_id: str, seq: int, agent: str, from_agent: str | None,
+        action: str, status: str, latency_ms: float | None,
+        summary: str, details: dict[str, Any] | None = None,
+    ) -> None:
+        conn = self.db.connect()
+        try:
+            conn.execute(
+                "INSERT INTO trace_events (run_id, seq, agent, from_agent, action, status, "
+                "latency_ms, summary, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (run_id, seq, agent, from_agent, action, status, latency_ms, summary,
+                 json.dumps(details) if details is not None else None, self.db.utcnow()),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def _finish_run(
+        self, run_id: str, status: str, result: dict[str, Any] | None = None,
+        error_code: str | None = None, error_message: str | None = None,
+    ) -> None:
+        conn = self.db.connect()
+        try:
+            conn.execute(
+                "UPDATE runs SET status = ?, result_json = ?, error_code = ?, error_message = ?, "
+                "finished_at = ? WHERE id = ?",
+                (status, json.dumps(result) if result is not None else None,
+                 error_code, error_message, self.db.utcnow(), run_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def get_run(self, workspace_id: int, run_id: str) -> dict[str, Any]:
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT * FROM runs WHERE id = ? AND workspace_id = ?", (run_id, workspace_id)
+            ).fetchone()
+            if not row:
+                raise AppError(404, "NOT_FOUND", "Run not found.")
+            events = [dict(r) for r in conn.execute(
+                "SELECT * FROM trace_events WHERE run_id = ? ORDER BY seq", (run_id,)
+            ).fetchall()]
+            for e in events:
+                e["details"] = json.loads(e.pop("details_json") or "null")
+            result = dict(row)
+            result["result"] = json.loads(result.pop("result_json") or "null")
+            result["events"] = events
+            return result
+        finally:
+            conn.close()
+
+    def _execute(
+        self, workspace_id: int, course_id: int, kind: str,
+        work: Callable[[str, Callable], dict[str, Any]],
+        cache_key: tuple | None = None,
+    ) -> dict[str, Any]:
+        if cache_key and course_id in self._demo_course_ids() and cache_key in self._demo_cache:
+            cached = dict(self._demo_cache[cache_key])
+            cached["cached"] = True
+            return cached
+        run_id = self._new_run(workspace_id, course_id, kind)
+        seq = 0
+
+        def emit(agent: str, from_agent: str | None, action: str, status: str,
+                 latency_ms: float | None, summary: str, details: dict | None = None) -> None:
+            nonlocal seq
+            seq += 1
+            self._trace(run_id, seq, agent, from_agent, action, status, latency_ms, summary, details)
+
+        try:
+            result = work(run_id, emit)
+            result["run_id"] = run_id
+            result["cached"] = False
+            self._finish_run(run_id, "succeeded", result)
+            if cache_key and course_id in self._demo_course_ids():
+                self._demo_cache[cache_key] = {k: v for k, v in result.items() if k != "run_id"}
+            return result
+        except AppError as e:
+            self._finish_run(run_id, "failed", error_code=e.code, error_message=e.message)
+            raise
+        except LLMError as e:
+            friendly = _friendly_llm_error(e)
+            self._finish_run(run_id, "failed", error_code=friendly.code, error_message=friendly.message)
+            raise friendly
+        except Exception as e:
+            self._finish_run(run_id, "failed", error_code="INTERNAL", error_message=str(e))
+            raise AppError(500, "INTERNAL", "An internal error occurred.") from e
+
+    def _demo_course_ids(self) -> set[int]:
+        conn = self.db.connect()
+        try:
+            return {r["id"] for r in conn.execute("SELECT id FROM courses WHERE is_demo = 1").fetchall()}
+        finally:
+            conn.close()
+
+    def _evidence(self, course_id: int, query: str) -> tuple[list[dict[str, Any]], str]:
+        chunks = retrieval.search_chunks(self.db, course_id, query, limit=6)
+        return chunks, retrieval.build_source_context(chunks)
+
+    # ---- Workflows -----------------------------------------------------------
+
+    def ask(self, workspace_id: int, question: str) -> dict[str, Any]:
+        course_id = self.default_course(workspace_id)
+        cache_key = ("ask", course_id, retrieval.normalize_text(question))
+
+        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+            t0 = time.monotonic()
+            chunks, context = self._evidence(course_id, question)
+            emit("Retrieval", "Orchestrator", "fts5_search", "ok",
+                 (time.monotonic() - t0) * 1000, f"{len(chunks)} chunks", {"doc_ids": [c["doc_id"] for c in chunks]})
+            if not context:
+                return {"answerable": False, "answer": "I cannot find the answer in the provided sources.", "citations": []}
+            t1 = time.monotonic()
+            answer = self.llm.generate_structured("answer", SYSTEM_ANSWER, f"QUESTION: {question}\nSOURCES:\n{context}", GroundedAnswer).parsed
+            emit("Quiz", "Retrieval", "draft_answer", "ok", (time.monotonic() - t1) * 1000, "answer generated")
+            t2 = time.monotonic()
+            ok, issues = verifier.verify_answer(self.db, self.llm, answer, context)
+            emit("Verifier", "Quiz", "verify_answer", "ok" if ok else "rejected",
+                 (time.monotonic() - t2) * 1000, "; ".join(issues) if issues else "supported", {"issues": issues})
+            if not ok and self.settings.VERIFY_MAX_ATTEMPTS >= 2:
+                t3 = time.monotonic()
+                repaired = self.llm.generate_structured(
+                    "repair_answer", SYSTEM_REPAIR_ANSWER,
+                    f"ISSUES: {json.dumps(issues)}\nQUESTION: {question}\nSOURCES:\n{context}",
+                    GroundedAnswer,
+                ).parsed
+                emit("Quiz", "Verifier", "repair_answer", "ok", (time.monotonic() - t3) * 1000, "repair attempted")
+                t4 = time.monotonic()
+                ok2, issues2 = verifier.verify_answer(self.db, self.llm, repaired, context)
+                emit("Verifier", "Quiz", "verify_answer", "ok" if ok2 else "rejected",
+                     (time.monotonic() - t4) * 1000, "; ".join(issues2) if issues2 else "supported", {"issues": issues2})
+                if ok2:
+                    answer = repaired
+                else:
+                    return {"answerable": False, "answer": None, "withheld": True, "issues": issues2}
+            elif not ok:
+                return {"answerable": False, "answer": None, "withheld": True, "issues": issues}
+            return {
+                "answerable": answer.answerable,
+                "answer": answer.answer,
+                "citations": [c.model_dump() for c in answer.citations],
+            }
+
+        return self._execute(workspace_id, course_id, "ask", work, cache_key)
+
+    def quiz(self, workspace_id: int, count: int | None = None, focus_weak: bool = False) -> dict[str, Any]:
+        course_id = self.default_course(workspace_id)
+        count = min(6, max(self.settings.QUIZ_MIN_QUESTIONS, count or self.settings.QUIZ_DEFAULT_QUESTIONS))
+        cache_key = ("quiz", course_id, count, focus_weak)
+
+        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+            conn = self.db.connect()
+            try:
+                topic_rows = conn.execute(
+                    "SELECT id, name FROM topics WHERE course_id = ? ORDER BY position", (course_id,)
+                ).fetchall()
+                topics = [r["name"] for r in topic_rows]
+                topic_ids = {r["name"].casefold(): r["id"] for r in topic_rows}
+            finally:
+                conn.close()
+            chunks, context = self._evidence(course_id, " ".join(topics) + " algorithms data structures")
+            emit("Retrieval", "Orchestrator", "fts5_search", "ok", 0.0, f"{len(chunks)} chunks")
+            if not context:
+                raise AppError(400, "NO_EVIDENCE", "Upload a PDF or restore the demo course first.")
+            t1 = time.monotonic()
+            drafts = quiz_agent.draft_questions(self.llm, topics, context, count, focus_weak)
+            emit("Quiz", "Retrieval", "draft_questions", "ok", (time.monotonic() - t1) * 1000, f"{len(drafts)} drafts")
+            t2 = time.monotonic()
+            rejected = verifier.verify_questions_batch(self.db, self.llm, drafts, context)
+            emit("Verifier", "Quiz", "verify_questions", "ok" if not rejected else "partial",
+                 (time.monotonic() - t2) * 1000, f"{len(rejected)} rejected", {"rejected": {str(k): v for k, v in rejected.items()}})
+            accepted = [d for i, d in enumerate(drafts) if i not in rejected]
+            # One repair attempt max for rejected drafts
+            for idx, issues in list(rejected.items())[: self.settings.VERIFY_MAX_ATTEMPTS - 1]:
+                if idx >= len(drafts):
+                    continue
+                repaired = quiz_agent.repair_question(self.llm, drafts[idx], issues, context)
+                ok, _ = verifier.verify_answer(
+                    self.db, self.llm,
+                    GroundedAnswer(answerable=True, answer=repaired.expected_answer, citations=repaired.citations),
+                    context,
+                )
+                emit("Verifier", "Quiz", "verify_repair", "ok" if ok else "rejected", 0.0, "single repair")
+                if ok:
+                    accepted.append(repaired)
+            accepted = accepted[:count]
+            if len(accepted) < self.settings.QUIZ_MIN_QUESTIONS:
+                raise AppError(502, "QUIET_VERIFIER", "Not enough verified questions could be generated.")
+            conn = self.db.connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                cur = conn.execute(
+                    "INSERT INTO quizzes (course_id, run_id, requested_count, focus_weak, created_at) "
+                    "VALUES (?, ?, ?, ?, ?)",
+                    (course_id, run_id, count, int(focus_weak), self.db.utcnow()),
+                )
+                quiz_id = cur.lastrowid
+                question_ids = []
+                for pos, q in enumerate(accepted):
+                    topic_id = topic_ids.get(q.topic.casefold(), topic_rows[0]["id"] if topic_rows else 1)
+                    cur_q = conn.execute(
+                        "INSERT INTO questions (quiz_id, position, topic, prompt, expected_answer, "
+                        "rubric_json, citations_json, verification_json, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (quiz_id, pos, topic_id, q.prompt, q.expected_answer,
+                         json.dumps([r.model_dump() for r in q.rubric]),
+                         json.dumps([c.model_dump() for c in q.citations]),
+                         json.dumps({"verified": True}), self.db.utcnow()),
+                    )
+                    question_ids.append(cur_q.lastrowid)
+                conn.commit()
+            finally:
+                conn.close()
+            return {
+                "quiz_id": quiz_id,
+                "questions": [
+                    {"id": question_ids[i], "topic": q.topic, "prompt": q.prompt,
+                     "rubric": [r.model_dump() for r in q.rubric],
+                     "citations": [c.model_dump() for c in q.citations]}
+                    for i, q in enumerate(accepted)
+                ],
+                "dropped": len(rejected),
+            }
+
+        return self._execute(workspace_id, course_id, "quiz", work, cache_key)
+
+    def grade(self, workspace_id: int, question_id: int, student_answer: str) -> dict[str, Any]:
+        conn = self.db.connect()
+        try:
+            row = conn.execute(
+                "SELECT q.*, z.course_id FROM questions q JOIN quizzes z ON z.id = q.quiz_id "
+                "WHERE q.id = ? AND z.course_id IN (SELECT id FROM courses WHERE workspace_id = ?)",
+                (question_id, workspace_id),
+            ).fetchone()
+            if not row:
+                raise AppError(404, "NOT_FOUND", "Question not found.")
+            course_id = row["course_id"]
+            topic_row = conn.execute("SELECT name FROM topics WHERE id = ?", (row["topic"],)).fetchone()
+            topic_name = topic_row["name"] if topic_row else str(row["topic"])
+            rubric = [r for r in json.loads(row["rubric_json"] or "[]")]
+            rubric_models = [RubricCriterion(**r) for r in rubric]
+        finally:
+            conn.close()
+        _, context = self._evidence(course_id, row["prompt"] + " " + row["expected_answer"])
+        q_draft = QuestionDraft(
+            topic=topic_name, prompt=row["prompt"], expected_answer=row["expected_answer"],
+            rubric=rubric_models,
+            citations=[Citation(**c) for c in json.loads(row["citations_json"] or "[]")],
+        )
+
+        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+            t1 = time.monotonic()
+            grade_draft = quiz_agent.grade_answer(self.llm, q_draft, student_answer, context)
+            emit("Quiz", "Orchestrator", "grade_answer", "ok", (time.monotonic() - t1) * 1000, "grade drafted")
+            t2 = time.monotonic()
+            ok, issues = verifier.verify_grade(self.db, self.llm, grade_draft, rubric_models, context)
+            emit("Verifier", "Quiz", "verify_grade", "ok" if ok else "rejected",
+                 (time.monotonic() - t2) * 1000, "; ".join(issues), {"issues": issues})
+            if not ok and self.settings.VERIFY_MAX_ATTEMPTS >= 2:
+                grade_draft = quiz_agent.repair_grade(
+                    self.llm, grade_draft, issues, q_draft, student_answer, context
+                )
+                ok, issues = verifier.verify_grade(self.db, self.llm, grade_draft, rubric_models, context)
+                emit("Verifier", "Quiz", "verify_grade_repair", "ok" if ok else "rejected", 0.0, "; ".join(issues))
+            if not ok:
+                return {"saved": False, "withheld": True, "issues": issues}
+            max_points = sum(r.points for r in rubric_models)
+            conn = self.db.connect()
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    "INSERT INTO answers (question_id, quiz_id, run_id, student_answer, awarded_points, "
+                    "max_points, feedback, rubric_results_json, missing_points_json, citations_json, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (question_id, row["quiz_id"], run_id, student_answer, grade_draft.awarded_points,
+                     max_points, grade_draft.feedback,
+                     json.dumps([r.model_dump() for r in grade_draft.rubric_results]),
+                     json.dumps(grade_draft.missing_points),
+                     json.dumps([c.model_dump() for c in grade_draft.citations]), self.db.utcnow()),
+                )
+                conn.execute(
+                    "INSERT INTO mastery (course_id, topic, attempts, points_earned, points_possible, updated_at) "
+                    "VALUES (?, ?, 1, ?, ?, ?) ON CONFLICT(course_id, topic) DO UPDATE SET "
+                    "attempts = attempts + 1, points_earned = points_earned + excluded.points_earned, "
+                    "points_possible = points_possible + excluded.points_possible, updated_at = excluded.updated_at",
+                    (course_id, row["topic"] or 1, grade_draft.awarded_points, max_points, self.db.utcnow()),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+            plan_result = planner.replan(self.db, course_id, "quiz_graded", quiz_id=row["quiz_id"])
+            emit("Planner", "Verifier", "replan", "ok", 0.0, plan_result["reason_text"])
+            return {
+                "saved": True, "awarded_points": grade_draft.awarded_points,
+                "max_points": max_points, "feedback": grade_draft.feedback,
+                "missing_points": grade_draft.missing_points,
+                "citations": [c.model_dump() for c in grade_draft.citations],
+                "plan_version": plan_result["version"],
+                "reason_text": plan_result["reason_text"],
+                "changes": plan_result["changes"],
+            }
+
+        return self._execute(workspace_id, course_id, "grade", work)
+
+    def plan(self, workspace_id: int, exam_date: str | None = None) -> dict[str, Any]:
+        course_id = self.default_course(workspace_id)
+
+        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+            result = planner.replan(self.db, course_id, "manual", exam_date)
+            emit("Planner", "Orchestrator", "replan", "ok", 0.0, result["reason_text"])
+            return result
+
+        return self._execute(workspace_id, course_id, "plan", work)
+
+    def probe(self, workspace_id: int) -> dict[str, Any]:
+        bundle = self.demo_bundle()
+        if not bundle:
+            raise AppError(404, "SEED_MISSING", "Demo probe data is missing.")
+        course_id = self.default_course(workspace_id)
+        probe = bundle["probe"]
+        citation = Citation(**probe["citation"])
+        _, context = self._evidence(course_id, probe["claim"] + " " + citation.quote)
+
+        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+            t0 = time.monotonic()
+            ok, issues = verifier.verify_probe(self.db, self.llm, probe["claim"], citation, context)
+            emit("Verifier", "Orchestrator", "integrity_probe", "rejected" if not ok else "supported",
+                 (time.monotonic() - t0) * 1000, "; ".join(issues), {"issues": issues})
+            return {
+                "probe": True, "claim": probe["claim"], "citation": probe["citation"],
+                "verdict": "supported" if ok else "unsupported", "issues": issues,
+            }
+
+        return self._execute(workspace_id, course_id, "probe", work)
+
+    def upload(self, workspace_id: int, filename: str, data: bytes) -> dict[str, Any]:
+        course_id = self.default_course(workspace_id)
+        conn = self.db.connect()
+        try:
+            n_docs = conn.execute(
+                "SELECT COUNT(*) FROM course_documents WHERE course_id = ?", (course_id,)
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        if n_docs >= self.settings.MAX_DOCS_PER_COURSE:
+            raise AppError(400, "DOC_LIMIT", f"Maximum {self.settings.MAX_DOCS_PER_COURSE} documents per course.")
+        try:
+            pages = extract_pdf(
+                data, filename,
+                max_bytes=self.settings.MAX_UPLOAD_BYTES,
+                max_pages=self.settings.MAX_PDF_PAGES,
+            )
+        except PDFTooLarge as e:
+            raise AppError(413, "PDF_TOO_LARGE", str(e)) from e
+        except PDFNotPDF as e:
+            raise AppError(400, "PDF_NOT_PDF", str(e)) from e
+        except PDFEncrypted as e:
+            raise AppError(400, "PDF_ENCRYPTED", str(e)) from e
+        except PDFTooManyPages as e:
+            raise AppError(400, "PDF_TOO_MANY_PAGES", str(e)) from e
+        except PDFScanned as e:
+            raise AppError(400, "PDF_SCANNED", str(e)) from e
+        except PDFUnreadable as e:
+            raise AppError(400, "PDF_UNREADABLE", str(e)) from e
+
+        import hashlib
+        doc_id = "doc_" + secrets.token_hex(8)
+        storage = self.settings.DATA_DIR / "uploads" / f"{doc_id}.pdf"
+        storage.write_bytes(data)
+        conn = self.db.connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "INSERT INTO documents (id, workspace_id, title, filename, storage_path, sha256, "
+                "page_count, size_bytes, is_demo, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+                (doc_id, workspace_id, Path(filename).stem[:120], filename, str(storage),
+                 hashlib.sha256(data).hexdigest(), len(pages), len(data), self.db.utcnow()),
+            )
+            for page_number, text in enumerate(pages, start=1):
+                conn.execute(
+                    "INSERT INTO pages (document_id, page_number, text) VALUES (?, ?, ?)",
+                    (doc_id, page_number, text),
+                )
+                for idx, chunk_text in enumerate(chunk_page_text(text)):
+                    conn.execute(
+                        "INSERT INTO chunks (chunk_key, document_id, page_number, chunk_index, text) "
+                        "VALUES (?, ?, ?, ?, ?)",
+                        (f"{doc_id}:{page_number}:{idx}", doc_id, page_number, idx, chunk_text),
+                    )
+            conn.execute(
+                "INSERT INTO course_documents (course_id, document_id) VALUES (?, ?)",
+                (course_id, doc_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        return {"document_id": doc_id, "title": Path(filename).stem, "page_count": len(pages)}

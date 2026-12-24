@@ -1,15 +1,176 @@
 """Study Copilot FastAPI application."""
 
-from fastapi import FastAPI
+from typing import Any
+
+from fastapi import Depends, FastAPI, File, Request, UploadFile
+from fastapi.responses import JSONResponse
 
 from app.config import Settings
+from app.services import AppError, Service
 
 settings = Settings()
+service = Service(settings)
 app = FastAPI(title="Study Copilot", version=settings.APP_VERSION)
+app.state.service = service
+
+COOKIE_NAME = "study_copilot_ws"
+
+
+def get_service(request: Request) -> Service:
+    return request.app.state.service
+
+
+def get_client_ip(request: Request) -> str:
+    if settings.TRUST_PROXY:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def workspace(request: Request, svc: Service = Depends(get_service)) -> tuple[int, str, bool]:
+    token = request.cookies.get(COOKIE_NAME)
+    return svc.get_or_create_workspace(token)
+
+
+@app.exception_handler(AppError)
+async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
+    headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"error": {"code": exc.code, "message": exc.message}},
+        headers=headers,
+    )
+
+
+@app.middleware("http")
+async def attach_workspace_cookie(request: Request, call_next):
+    response = await call_next(request)
+    if not request.cookies.get(COOKIE_NAME) and hasattr(request.state, "new_workspace_token"):
+        response.set_cookie(
+            COOKIE_NAME,
+            request.state.new_workspace_token,
+            httponly=True,
+            samesite="lax",
+            secure=settings.COOKIE_SECURE,
+            max_age=60 * 60 * 24 * 365,
+        )
+    return response
 
 
 @app.get("/health")
 @app.get("/healthz")
 def health() -> dict[str, str]:
-    """Health check for local verification and Render health checks."""
     return {"status": "ok", "version": settings.APP_VERSION}
+
+
+@app.get("/api/state")
+def api_state(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    svc.clone_demo_course(ws_id)
+    return svc.state(ws_id)
+
+
+@app.post("/api/ask")
+async def api_ask(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    body = await request.json()
+    question = str(body.get("question", "")).strip()
+    if not question or len(question) > settings.MAX_QUESTION_CHARS:
+        raise AppError(400, "BAD_QUESTION", "Question is required and must be under 500 characters.")
+    svc.check_run_rate(ws_id, get_client_ip(request))
+    return svc.ask(ws_id, question)
+
+
+@app.post("/api/quiz")
+async def api_quiz(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    body = await request.json()
+    svc.check_run_rate(ws_id, get_client_ip(request))
+    return svc.quiz(ws_id, body.get("count"), bool(body.get("focus_weak", False)))
+
+
+@app.post("/api/grade")
+async def api_grade(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    body = await request.json()
+    raw_qid = body.get("question_id")
+    if raw_qid is None:
+        raise AppError(400, "BAD_REQUEST", "question_id is required.")
+    question_id = int(raw_qid)
+    answer = str(body.get("answer", "")).strip()
+    if not answer or len(answer) > settings.MAX_ANSWER_CHARS:
+        raise AppError(400, "BAD_ANSWER", "Answer is required and must be under 2000 characters.")
+    svc.check_run_rate(ws_id, get_client_ip(request))
+    return svc.grade(ws_id, question_id, answer)
+
+
+@app.post("/api/plan")
+async def api_plan(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    body = await request.json()
+    svc.check_run_rate(ws_id, get_client_ip(request))
+    return svc.plan(ws_id, body.get("exam_date"))
+
+
+@app.post("/api/probe")
+def api_probe(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    svc.check_run_rate(ws_id, get_client_ip(request))
+    return svc.probe(ws_id)
+
+
+@app.get("/api/runs/{run_id}")
+def api_run(run_id: str, request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    return svc.get_run(ws_id, run_id)
+
+
+@app.post("/api/upload")
+async def api_upload(
+    request: Request,
+    file: UploadFile = File(...),
+    svc: Service = Depends(get_service),
+) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    svc.check_upload_rate(get_client_ip(request))
+    data = await file.read(settings.MAX_UPLOAD_BYTES + 1)
+    return svc.upload(ws_id, file.filename or "upload.pdf", data)
+
+
+@app.post("/api/courses")
+async def api_courses(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    body = await request.json()
+    title = str(body.get("title", "")).strip()
+    if not title:
+        raise AppError(400, "BAD_TITLE", "Course title is required.")
+    course_id = svc.create_course(ws_id, title, body.get("exam_date"))
+    return {"course_id": course_id, "title": title, "exam_date": body.get("exam_date")}
+
+
+@app.post("/api/reset")
+def api_reset(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    course_id = svc.reset_demo(ws_id)
+    return {"reset": True, "course_id": course_id}

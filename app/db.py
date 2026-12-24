@@ -9,6 +9,7 @@ from typing import Optional
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS workspaces (
     id INTEGER PRIMARY KEY,
+    token TEXT UNIQUE,
     created_at TEXT NOT NULL,
     last_seen_at TEXT NOT NULL
 );
@@ -158,7 +159,7 @@ CREATE TABLE IF NOT EXISTS plan_changes (
 );
 
 CREATE TABLE IF NOT EXISTS runs (
-    id INTEGER PRIMARY KEY,
+    id TEXT PRIMARY KEY,
     workspace_id INTEGER NOT NULL,
     course_id INTEGER,
     kind TEXT NOT NULL,
@@ -175,7 +176,7 @@ CREATE TABLE IF NOT EXISTS runs (
 
 CREATE TABLE IF NOT EXISTS trace_events (
     id INTEGER PRIMARY KEY,
-    run_id INTEGER NOT NULL,
+    run_id TEXT NOT NULL,
     seq INTEGER NOT NULL,
     agent TEXT NOT NULL,
     from_agent TEXT,
