@@ -19,6 +19,7 @@ from app.llm.base import (
     LLMInvalidOutput,
     LLMRateLimited,
     LLMTimeout,
+    LLMUnavailable,
 )
 from app.llm.groq import create_provider
 from app.pdfutil import (
@@ -370,6 +371,10 @@ class Service:
             self._trace(run_id, seq, agent, from_agent, action, status, latency_ms, summary, details)
 
         try:
+            if not self.settings.llm_configured and kind in ("ask", "quiz", "grade", "probe"):
+                raise _friendly_llm_error(
+                    LLMUnavailable("LLM_PROVIDER has no API key configured.")
+                )
             result = work(run_id, emit)
             result["run_id"] = run_id
             result["cached"] = False
