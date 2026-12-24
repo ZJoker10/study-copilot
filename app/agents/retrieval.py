@@ -113,3 +113,28 @@ def build_source_context(chunks: list[dict[str, Any]]) -> str:
     return "\n\n".join(
         wrap_source(c["doc_id"], c["page_number"], c["text"]) for c in chunks
     )
+
+
+def draft_answer(llm, question: str, source_context: str):
+    """Grounded answer drafting owned by the Retrieval agent."""
+    from app.contracts import GroundedAnswer
+    from app.prompts import SYSTEM_ANSWER
+
+    return llm.generate_structured(
+        "answer", SYSTEM_ANSWER, f"QUESTION: {question}\nSOURCES:\n{source_context}", GroundedAnswer
+    ).parsed
+
+
+def repair_answer(llm, question: str, issues: list[str], source_context: str):
+    """Single repair attempt for a rejected answer, owned by Retrieval."""
+    import json
+
+    from app.contracts import GroundedAnswer
+    from app.prompts import SYSTEM_REPAIR_ANSWER
+
+    return llm.generate_structured(
+        "repair_answer",
+        SYSTEM_REPAIR_ANSWER,
+        f"ISSUES: {json.dumps(issues)}\nQUESTION: {question}\nSOURCES:\n{source_context}",
+        GroundedAnswer,
+    ).parsed

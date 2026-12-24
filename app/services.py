@@ -31,10 +31,6 @@ from app.pdfutil import (
     PDFUnreadable,
     extract_pdf,
 )
-from app.prompts import (
-    SYSTEM_ANSWER,
-    SYSTEM_REPAIR_ANSWER,
-)
 from app.textutil import chunk_page_text
 
 QUOTA_MESSAGE = (
@@ -246,11 +242,19 @@ class Service:
             course = dict(conn.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone())
             docs = [
                 dict(r) for r in conn.execute(
-                    "SELECT d.id, d.title, d.filename, d.page_count, d.is_demo "
+                    "SELECT d.id, d.title, d.filename, d.page_count, d.is_demo, d.created_at "
                     "FROM documents d JOIN course_documents cd ON cd.document_id = d.id "
-                    "WHERE cd.course_id = ? ORDER BY d.id", (course_id,)
+                    "WHERE cd.course_id = ?", (course_id,)
                 ).fetchall()
             ]
+            import re
+            def _doc_sort(d: dict[str, Any]) -> tuple[int, int, str]:
+                m = re.search(r"Lecture\s+(\d+)", d["title"], re.IGNORECASE)
+                if m:
+                    return (0, int(m.group(1)), d["title"])
+                m = re.search(r"(\d+)", d["filename"])
+                return (1, int(m.group(1)) if m else 0, d["created_at"])
+            docs.sort(key=_doc_sort)
             topics = [dict(r) for r in conn.execute(
                 "SELECT id, name, position, pages_hint FROM topics WHERE course_id = ? ORDER BY position",
                 (course_id,),
@@ -418,23 +422,19 @@ class Service:
             if not context:
                 return {"answerable": False, "answer": "I cannot find the answer in the provided sources.", "citations": []}
             t1 = time.monotonic()
-            answer = self.llm.generate_structured("answer", SYSTEM_ANSWER, f"QUESTION: {question}\nSOURCES:\n{context}", GroundedAnswer).parsed
-            emit("Quiz", "Retrieval", "draft_answer", "ok", (time.monotonic() - t1) * 1000, "answer generated")
+            answer = retrieval.draft_answer(self.llm, question, context)
+            emit("Retrieval", "Retrieval", "draft_answer", "ok", (time.monotonic() - t1) * 1000, "answer generated")
             t2 = time.monotonic()
             ok, issues = verifier.verify_answer(self.db, self.llm, answer, context)
-            emit("Verifier", "Quiz", "verify_answer", "ok" if ok else "rejected",
+            emit("Verifier", "Retrieval", "verify_answer", "ok" if ok else "rejected",
                  (time.monotonic() - t2) * 1000, "; ".join(issues) if issues else "supported", {"issues": issues})
             if not ok and self.settings.VERIFY_MAX_ATTEMPTS >= 2:
                 t3 = time.monotonic()
-                repaired = self.llm.generate_structured(
-                    "repair_answer", SYSTEM_REPAIR_ANSWER,
-                    f"ISSUES: {json.dumps(issues)}\nQUESTION: {question}\nSOURCES:\n{context}",
-                    GroundedAnswer,
-                ).parsed
-                emit("Quiz", "Verifier", "repair_answer", "ok", (time.monotonic() - t3) * 1000, "repair attempted")
+                repaired = retrieval.repair_answer(self.llm, question, issues, context)
+                emit("Retrieval", "Verifier", "repair_answer", "ok", (time.monotonic() - t3) * 1000, "repair attempted")
                 t4 = time.monotonic()
                 ok2, issues2 = verifier.verify_answer(self.db, self.llm, repaired, context)
-                emit("Verifier", "Quiz", "verify_answer", "ok" if ok2 else "rejected",
+                emit("Verifier", "Retrieval", "verify_answer", "ok" if ok2 else "rejected",
                      (time.monotonic() - t4) * 1000, "; ".join(issues2) if issues2 else "supported", {"issues": issues2})
                 if ok2:
                     answer = repaired

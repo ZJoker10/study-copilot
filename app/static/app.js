@@ -2,6 +2,23 @@
 
 const $ = (id) => document.getElementById(id);
 let pollTimer = null;
+let docLabels = {};
+let docQuotes = {};
+
+function docLabel(c) {
+  return docLabels[c.doc_id] || c.doc_id;
+}
+function citationText(c) {
+  return `${docLabel(c)}, p. ${c.page}`;
+}
+function setDocLabels(docs, chunksByDoc) {
+  docLabels = {};
+  docQuotes = chunksByDoc || {};
+  for (const d of docs) {
+    const m = /Lecture\s+(\d+)/i.exec(d.title || "");
+    docLabels[d.id] = d.is_demo && m ? `Lecture ${m[1]}` : (d.filename || d.title);
+  }
+}
 
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 function el(tag, text, cls) {
@@ -28,17 +45,18 @@ async function api(path, options = {}) {
   }
   return data;
 }
-function citationButton(c, docs) {
-  const b = el("button", `[${c.doc_id} p.${c.page}]`, "cite");
+function citationButton(c) {
+  const b = el("button", citationText(c), "cite");
   b.type = "button";
   b.addEventListener("click", () => {
-    $("source-title").textContent = `${c.doc_id} — page ${c.page}`;
+    $("source-title").textContent = citationText(c);
     $("source-body").textContent = c.quote;
     $("source-modal").showModal();
   });
   return b;
 }
 function renderState(state) {
+  setDocLabels(state.documents || []);
   $("course-title").textContent = state.course.title;
   $("exam-date").textContent = state.course.exam_date ? `Exam: ${state.course.exam_date}` : "";
   clear($("document-list"));

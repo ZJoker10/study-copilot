@@ -70,6 +70,9 @@ def test_state_and_workspace_isolation(tmp_path):
     assert r1.status_code == 200
     state = r1.json()
     assert len(state["documents"]) == 4
+    assert [d["title"].split(":")[0] for d in state["documents"]] == [
+        "Lecture 1", "Lecture 2", "Lecture 3", "Lecture 4"
+    ]
     assert state["plan"]["version"] == 1
     cookie = r1.cookies.get("study_copilot_ws")
     assert cookie
@@ -96,7 +99,10 @@ def test_thin_end_to_end_ask_quiz_grade_probe(tmp_path):
     ask = client.post("/api/ask", json={"question": "What weights does Dijkstra need?"})
     assert ask.status_code == 200, ask.text
     assert ask.json()["citations"][0]["doc_id"] == "doc_demo_graphs"
-    assert len(client.get(f"/api/runs/{ask.json()['run_id']}").json()["events"]) >= 3
+    ask_events = client.get(f"/api/runs/{ask.json()['run_id']}").json()["events"]
+    assert len(ask_events) >= 3
+    assert "Quiz" not in {e["agent"] for e in ask_events}
+    assert all(e["agent"] in {"Orchestrator", "Retrieval", "Verifier"} for e in ask_events)
 
     q = client.post("/api/quiz", json={"count": 2})
     assert q.status_code == 200, q.text
@@ -164,6 +170,47 @@ def test_quota_exhausted_clear_message(tmp_path):
     assert resp.json()["error"]["code"] == "QUOTA_EXCEEDED"
     assert "quota" in resp.json()["error"]["message"].lower()
     assert resp.headers.get("Retry-After") == "5"
+
+
+def test_end_to_end_upload_quiz_grade_plan_probe(tmp_path):
+    """Upload, quiz, grade, plan update and verifier probe in one workspace flow."""
+    llm = FakeLLMProvider(
+        generation_items=[
+            DRAFTS,
+            JUDGE_BATCH,
+            GRADE,
+            JudgeVerdict(verdict="supported", issues=[]),
+            JudgeVerdict(verdict="unsupported", issues=["Claim contradicts the cited quote."]),
+        ]
+    )
+    client = _client(tmp_path, llm)
+    client.get("/api/state")
+
+    buf = BytesIO()
+    c = canvas.Canvas(buf)
+    c.drawString(72, 700, "This PDF has enough extractable text to pass the scanned document check.")
+    c.showPage()
+    c.save()
+    up = client.post("/api/upload", files={"file": ("notes.pdf", buf.getvalue())})
+    assert up.status_code == 200, up.text
+    assert any(d["filename"] == "notes.pdf" for d in client.get("/api/state").json()["documents"])
+
+    q = client.post("/api/quiz", json={"count": 2})
+    assert q.status_code == 200, q.text
+    qid = q.json()["questions"][0]["id"]
+    quiz_events = client.get(f"/api/runs/{q.json()['run_id']}").json()["events"]
+    assert {e["agent"] for e in quiz_events} >= {"Retrieval", "Quiz", "Verifier"}
+
+    plan_before = client.get("/api/state").json()["plan"]["version"]
+    grade = client.post("/api/grade", json={"question_id": qid, "answer": "Non-negative"})
+    assert grade.status_code == 200, grade.text
+    assert grade.json()["saved"] is True
+    assert grade.json()["plan_version"] == plan_before + 1
+    assert client.get("/api/state").json()["plan"]["version"] == plan_before + 1
+
+    probe = client.post("/api/probe")
+    assert probe.status_code == 200, probe.text
+    assert probe.json()["verdict"] == "unsupported"
 
 
 def test_upload_validation_and_reset(tmp_path):
