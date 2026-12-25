@@ -336,7 +336,7 @@ function renderState(state) {
   const isEmpty = Boolean(state.empty || !state.course);
   const docs = state.documents || [];
   const limits = state.limits || {};
-  const maxMb = Math.max(1, Math.round((limits.max_upload_bytes || 10485760) / 1048576));
+  const maxMb = Math.max(1, Math.round((limits.max_upload_bytes || 52428800) / 1048576));
   const maxDocs = limits.max_docs_per_course || 5;
   const examples = isEmpty ? [] : (state.examples || []);
   setDocLabels(docs);
@@ -1146,7 +1146,7 @@ $("chat-probe-shortcut").addEventListener("click", () => runProbe({ fromChat: tr
 $("upload-file").addEventListener("change", () => {
   const file = $("upload-file").files[0];
   const limits = (lastState && lastState.limits) || {};
-  const maxMb = Math.max(1, Math.round((limits.max_upload_bytes || 10485760) / 1048576));
+  const maxMb = Math.max(1, Math.round((limits.max_upload_bytes || 52428800) / 1048576));
   showFeedback("upload-feedback", "", "");
   if (!file) {
     $("upload-file-name").textContent = `Choose a text-based PDF up to ${maxMb} MB.`;
@@ -1167,7 +1167,7 @@ $("upload-form").addEventListener("submit", async (ev) => {
     return;
   }
   const limits = (lastState && lastState.limits) || {};
-  const maxBytes = limits.max_upload_bytes || 10485760;
+  const maxBytes = limits.max_upload_bytes || 52428800;
   const maxMb = Math.max(1, Math.round(maxBytes / 1048576));
   if (file.size > maxBytes) {
     showFeedback("upload-feedback", `That PDF is larger than the ${maxMb} MB upload limit. Split it into smaller files.`, "error");

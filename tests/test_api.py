@@ -1005,3 +1005,41 @@ def test_study_guide_pdf_export_for_user_course(tmp_path):
         "cell_notes.pdf - 1 pages",
     ):
         assert needle in text, needle
+
+
+def test_default_upload_limit_allows_pdfs_larger_than_10mb(tmp_path, monkeypatch):
+    """Default MAX_UPLOAD_BYTES is 50 MB, exposed to the UI and enforced end-to-end."""
+    monkeypatch.delenv("MAX_UPLOAD_BYTES", raising=False)
+    assert Settings().MAX_UPLOAD_BYTES == 50 * 1024 * 1024
+    client = _client(tmp_path, FakeLLMProvider())
+    state = client.get("/api/state").json()
+    assert state["limits"]["max_upload_bytes"] == 50 * 1024 * 1024
+    assert "up to 50 MB" in client.get("/").text
+
+    # A valid 11 MB PDF (10 MB padding plus a one-page reportlab PDF) must upload.
+    buf = BytesIO()
+    c = canvas.Canvas(buf)
+    c.drawString(60, 760, "Chapter 1: Large Notes")
+    c.drawString(60, 740, "Photosynthesis converts light energy into chemical energy stored in glucose.")
+    c.showPage()
+    c.save()
+    pdf = buf.getvalue() + b" " * (11 * 1024 * 1024)
+    assert len(pdf) > 10 * 1024 * 1024
+    up = client.post("/api/upload", files={"file": ("large_notes.pdf", pdf)})
+    assert up.status_code == 200, up.text
+    assert up.json()["page_count"] == 1
+    conn = client.app.state.service.db.connect()
+    try:
+        row = conn.execute(
+            "SELECT size_bytes FROM documents WHERE id = ?", (up.json()["document_id"],)
+        ).fetchone()
+    finally:
+        conn.close()
+    assert row["size_bytes"] == len(pdf)
+
+    # The ceiling is still configurable and enforced when exceeded.
+    small = _client(tmp_path / "small", FakeLLMProvider(), MAX_UPLOAD_BYTES=1000)
+    rejected = small.post("/api/upload", files={"file": ("huge.pdf", b"%PDF" + b"x" * 2000)})
+    assert rejected.status_code == 413
+    assert rejected.json()["error"]["code"] == "PDF_TOO_LARGE"
+

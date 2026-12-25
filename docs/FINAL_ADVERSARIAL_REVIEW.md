@@ -145,7 +145,7 @@ Additional code-level checks performed: `app/agents/verifier.py` (deterministic 
 - **Live model behavior is unmeasured on this branch.** The 36/36 evaluation result uses `FakeLLMProvider`; it proves guardrail/workflow invariants, not live Groq/Gemini accuracy, semantic grading quality, latency, or cost. Historical live timings in `README.md` belong to `main` @ `8a92a46` and predate this branch.
 - **MEDIUM items M1–M7 remain open** by design of this fix scope (CRITICAL/HIGH only). In particular, course-summary verification is quote-presence only, `model_used` is absent on failed runs, and IP rate limiting is spoofable behind a trusted proxy.
 - **Prototype scalability:** single process, `MAX_WORKERS=2` in-process executor, process-local rate limits and cache, SQLite + local upload disk, Render free-tier ephemeral storage, cold starts, no run cancellation, no retention cleanup.
-- **Retrieval and input limits:** FTS5 keyword retrieval only (no embeddings/hybrid/OCR); PDFs ≤10 MB / 100 pages with ≥50 extractable characters; untrusted source wrapping reduces but cannot mathematically guarantee resistance to prompt injection against a live LLM.
+- **Retrieval and input limits:** FTS5 keyword retrieval only (no embeddings/hybrid/OCR); PDFs ≤50 MB by default (env-configurable via `MAX_UPLOAD_BYTES`) / 100 pages with ≥50 extractable characters; untrusted source wrapping reduces but cannot mathematically guarantee resistance to prompt injection against a live LLM.
 - **Identity and privacy:** anonymous `HttpOnly` cookie workspaces, no accounts/roles/retention guarantees; do not upload confidential documents.
 - **Deployment state:** reviewed code is local; the live URL serves `main` @ `8a92a46`.
 

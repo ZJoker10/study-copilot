@@ -134,7 +134,7 @@ Key properties verified in code and tests:
 
 ## 6. Retrieval and source handling
 
-- **Ingestion.** `app/pdfutil.py` checks size (`MAX_UPLOAD_BYTES=10 MB`), `%PDF` magic bytes, encryption, page count (`MAX_PDF_PAGES=100`), and extractable text (≥50 chars; scanned PDFs rejected with `PDF_SCANNED`). Pages are cleaned and chunked per page with overlap (`target_words=180`, `overlap_words=35`) so a chunk never crosses a page boundary.
+- **Ingestion.** `app/pdfutil.py` checks size (`MAX_UPLOAD_BYTES=50 MB` default, env-configurable), `%PDF` magic bytes, encryption, page count (`MAX_PDF_PAGES=100`), and extractable text (≥50 chars; scanned PDFs rejected with `PDF_SCANNED`). The active `max_upload_bytes` limit is exposed in `/api/state` so the UI copy stays in sync with any env override. Pages are cleaned and chunked per page with overlap (`target_words=180`, `overlap_words=35`) so a chunk never crosses a page boundary.
 - **Search.** `app/agents/retrieval.py` tokenizes queries with stopword filtering, builds a safe quoted FTS5 `OR` match expression, ranks with `bm25`, filters by active course via `course_documents`, and falls back to `LIKE` when FTS5 is unavailable. There is no embedding API or vector store.
 - **Context.** Retrieved chunks are wrapped as untrusted `<source doc_id page>` blocks. Limits keep context small for free-tier token budgets.
 
