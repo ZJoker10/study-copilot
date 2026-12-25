@@ -457,6 +457,7 @@ function renderTrace(run) {
   const status = $("trace-status");
   const events = run.events || [];
   const rejected = events.filter((e) => e.status === "rejected").length;
+  const repaired = events.some((e) => /repair/.test(e.action || ""));
   status.classList.remove("is-running", "is-done", "is-failed");
   if (run.status === "running") {
     const last = events[events.length - 1];
@@ -466,8 +467,9 @@ function renderTrace(run) {
       : "Checking… starting the agent run";
   } else if (run.status === "done" || run.status === "succeeded") {
     status.classList.add("is-done");
-    status.textContent = `Checked · ${events.length} step${events.length === 1 ? "" : "s"}` +
-      (rejected ? ` · ${rejected} rejected and repaired` : " · all checks passed");
+    let suffix = " · all checks passed";
+    if (rejected) suffix = repaired ? ` · ${rejected} rejected and repaired` : ` · ${rejected} rejected`;
+    status.textContent = `Checked · ${events.length} step${events.length === 1 ? "" : "s"}${suffix}`;
   } else {
     status.classList.add("is-failed");
     status.textContent = run.error_message ? `Run failed · ${run.error_message}` : `Run ${run.status}`;
