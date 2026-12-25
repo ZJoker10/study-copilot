@@ -1,9 +1,11 @@
 """API and thin end-to-end workflow tests."""
 
 import json
+import time
 from io import BytesIO
 
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 
 from app.config import Settings
@@ -675,3 +677,201 @@ def test_latest_run_and_source_page_endpoints_are_workspace_scoped(tmp_path):
 
     other = TestClient(app)
     assert other.get(f"/api/sources/{doc_id}/pages/4").status_code == 404
+
+
+def _wait_for_run(client: TestClient, run_id: str, timeout_s: float = 5.0) -> dict:
+    deadline = time.monotonic() + timeout_s
+    run = None
+    while time.monotonic() < deadline:
+        run = client.get(f"/api/runs/{run_id}").json()
+        if run["status"] != "running":
+            return run
+        time.sleep(0.02)
+    raise AssertionError(f"run did not finish: {run}")
+
+
+def test_async_workflows_stream_trace_and_reuse_demo_cache(tmp_path):
+    llm = FakeLLMProvider(
+        generation_items=[
+            GroundedAnswer(answerable=True, answer="Non-negative weights.", citations=[GOOD]),
+            JudgeVerdict(verdict="supported", issues=[]),
+            DRAFTS,
+            JUDGE_BATCH,
+            GRADE,
+            JudgeVerdict(verdict="supported", issues=[]),
+            JudgeVerdict(verdict="unsupported", issues=["Claim contradicts the cited quote."]),
+        ]
+    )
+    client = _client(tmp_path, llm)
+    assert client.get("/api/state").status_code == 200
+
+    started = client.post("/api/ask?async=1", json={"question": "What weights does Dijkstra need?"})
+    assert started.status_code == 200, started.text
+    assert started.json()["status"] == "running"
+    assert started.json()["run_id"]
+    run = _wait_for_run(client, started.json()["run_id"])
+    assert run["status"] == "succeeded", run
+    assert run["result"]["answer"] == "Non-negative weights."
+    assert [e["agent"] for e in run["events"]] == ["Retrieval", "Retrieval", "Verifier"]
+    assert all(e["status"] in {"ok", "supported", "rejected"} for e in run["events"])
+
+    cached = client.post("/api/ask?async=1", json={"question": "What weights does Dijkstra need?"})
+    assert cached.status_code == 200, cached.text
+    assert cached.json()["status"] == "succeeded"
+    assert cached.json()["result"]["cached"] is True
+    assert len(llm._calls) == 2
+
+    quiz = client.post("/api/quiz?async=1", json={"count": 2})
+    assert quiz.status_code == 200, quiz.text
+    assert quiz.json()["status"] == "running"
+    quiz_run = _wait_for_run(client, quiz.json()["run_id"])
+    assert quiz_run["status"] == "succeeded", quiz_run
+    assert len(quiz_run["result"]["questions"]) == 2
+    qid = quiz_run["result"]["questions"][0]["id"]
+
+    grade = client.post("/api/grade?async=1", json={"question_id": qid, "answer": "Non-negative"})
+    assert grade.status_code == 200, grade.text
+    grade_run = _wait_for_run(client, grade.json()["run_id"])
+    assert grade_run["status"] == "succeeded", grade_run
+    assert grade_run["result"]["saved"] is True
+    assert grade_run["result"]["plan_version"] == 2
+
+    probe = client.post("/api/probe?async=1")
+    assert probe.status_code == 200, probe.text
+    probe_run = _wait_for_run(client, probe.json()["run_id"])
+    assert probe_run["status"] == "succeeded", probe_run
+    assert probe_run["result"]["verdict"] == "unsupported"
+    assert [(e["action"], e["status"]) for e in probe_run["events"]] == [
+        ("check_citation", "ok"),
+        ("integrity_probe", "rejected"),
+    ]
+    calls_after_probe = len(llm._calls)
+
+    # A second workspace reuses the deterministic demo probe result without LLM calls.
+    other = TestClient(app)
+    assert other.get("/api/state").status_code == 200
+    other_probe = other.post("/api/probe?async=1")
+    assert other_probe.status_code == 200, other_probe.text
+    assert other_probe.json()["status"] == "succeeded"
+    assert other_probe.json()["result"]["verdict"] == "unsupported"
+    assert other_probe.json()["result"]["cached"] is True
+    assert len(llm._calls) == calls_after_probe
+
+
+def test_async_run_failure_is_recorded_for_polling(tmp_path):
+    class QuotaLLM(FakeLLMProvider):
+        def generate_structured(self, *args, **kwargs):
+            raise LLMRateLimited(retry_after=5)
+
+    client = _client(tmp_path, QuotaLLM())
+    assert client.get("/api/state").status_code == 200
+    started = client.post("/api/ask?async=1", json={"question": "What weights does Dijkstra need?"})
+    assert started.status_code == 200, started.text
+    assert started.json()["status"] == "running"
+    run = _wait_for_run(client, started.json()["run_id"])
+    assert run["status"] == "failed"
+    assert run["error_code"] == "QUOTA_EXCEEDED"
+    assert "quota" in run["error_message"].lower()
+    assert run["result"] is None
+
+
+def test_upload_fallback_summary_when_overview_unavailable(tmp_path):
+    client = _client(tmp_path, FakeLLMProvider())
+    assert client.get("/api/state").status_code == 200
+    assert client.post(
+        "/api/courses", json={"title": "Cell Biology 101", "exam_date": None}
+    ).status_code == 200
+    pdf = _pdf_bytes([
+        "Cell membranes are made of a phospholipid bilayer.",
+        "Mitochondria produce ATP through cellular respiration.",
+    ])
+    up = client.post("/api/upload", files={"file": ("cell_notes.pdf", pdf)})
+    assert up.status_code == 200, up.text
+    body = up.json()
+    assert body["summary_verified"] is True
+    state = client.get("/api/state").json()
+    assert state["summary"]["verified"] is True
+    assert state["summary"]["text"].startswith("Key points:")
+    assert "phospholipid bilayer" in state["summary"]["text"]
+    assert state["summary"]["citations"][0]["doc_id"] == body["document_id"]
+
+
+def test_course_validation_rejects_bad_exam_date(tmp_path):
+    client = _client(tmp_path, FakeLLMProvider())
+    initial = client.get("/api/state").json()
+    bad = client.post("/api/courses", json={"title": "Physics", "exam_date": "25-12-2026"})
+    assert bad.status_code == 400
+    assert bad.json()["error"]["code"] == "BAD_EXAM_DATE"
+    state = client.get("/api/state").json()
+    assert len(state["courses"]) == len(initial["courses"])
+    assert state["active_course_id"] == initial["active_course_id"]
+    ok = client.post("/api/courses", json={"title": "Physics", "exam_date": " 2027-01-05 "})
+    assert ok.status_code == 200, ok.text
+    state = client.get("/api/state").json()
+    assert state["course"]["exam_date"] == "2027-01-05"
+
+
+def _pdf_text(data: bytes) -> str:
+    reader = PdfReader(BytesIO(data))
+    return " ".join(" ".join((page.extract_text() or "").split()) for page in reader.pages)
+
+
+def test_study_guide_pdf_export_includes_verified_material(tmp_path):
+    llm = FakeLLMProvider(generation_items=[DRAFTS, JUDGE_BATCH])
+    client = _client(tmp_path, llm)
+    early = client.get("/api/export/study-guide.pdf")
+    assert early.status_code == 404
+    assert "study_copilot_ws" not in early.cookies
+
+    state = client.get("/api/state").json()
+    assert state["summary"]["verified"] is True
+    quiz = client.post("/api/quiz", json={"count": 2})
+    assert quiz.status_code == 200, quiz.text
+
+    exported = client.get("/api/export/study-guide.pdf")
+    assert exported.status_code == 200, exported.text
+    assert exported.headers["content-type"] == "application/pdf"
+    assert "study-guide-cs-210-algorithms-data-structures.pdf" in exported.headers[
+        "content-disposition"
+    ]
+    assert exported.content.startswith(b"%PDF")
+    text = _pdf_text(exported.content)
+    for needle in (
+        "CS 210: Algorithms & Data Structures",
+        "Verified course summary",
+        "Checked quotes from your sources",
+        "Key points from your sources",
+        "Topics and mastery",
+        "Study plan",
+        "Sources in this course",
+        "Practice questions",
+        "What edge weights does Dijkstra's algorithm require?",
+        "Dijkstra",
+    ):
+        assert needle in text, needle
+
+
+def test_study_guide_pdf_export_for_user_course(tmp_path):
+    client = _client(tmp_path, FakeLLMProvider())
+    assert client.get("/api/state").status_code == 200
+    assert client.post(
+        "/api/courses", json={"title": "Cell Biology 101", "exam_date": "2027-01-05"}
+    ).status_code == 200
+    pdf = _pdf_bytes([
+        "Cell membranes are made of a phospholipid bilayer.",
+        "Mitochondria produce ATP through cellular respiration.",
+    ])
+    up = client.post("/api/upload", files={"file": ("cell_notes.pdf", pdf)})
+    assert up.status_code == 200, up.text
+    exported = client.get("/api/export/study-guide.pdf")
+    assert exported.status_code == 200, exported.text
+    assert "study-guide-cell-biology-101.pdf" in exported.headers["content-disposition"]
+    text = _pdf_text(exported.content)
+    for needle in (
+        "Cell Biology 101",
+        "Exam date: 2027-01-05",
+        "phospholipid bilayer",
+        "Mitochondria produce ATP through cellular respiration.",
+        "cell_notes.pdf - 1 pages",
+    ):
+        assert needle in text, needle

@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, File, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings
@@ -34,6 +34,10 @@ def get_client_ip(request: Request) -> str:
 def workspace(request: Request, svc: Service = Depends(get_service)) -> tuple[int, str, bool]:
     token = request.cookies.get(COOKIE_NAME)
     return svc.get_or_create_workspace(token)
+
+
+def wants_async(request: Request) -> bool:
+    return request.query_params.get("async", "").lower() in ("1", "true", "yes")
 
 
 @app.exception_handler(AppError)
@@ -92,7 +96,7 @@ async def api_ask(request: Request, svc: Service = Depends(get_service)) -> dict
     if not question or len(question) > settings.MAX_QUESTION_CHARS:
         raise AppError(400, "BAD_QUESTION", "Question is required and must be under 500 characters.")
     svc.check_run_rate(ws_id, get_client_ip(request))
-    return svc.ask(ws_id, question)
+    return svc.ask(ws_id, question, async_mode=wants_async(request))
 
 
 @app.post("/api/quiz")
@@ -102,7 +106,10 @@ async def api_quiz(request: Request, svc: Service = Depends(get_service)) -> dic
         request.state.new_workspace_token = token
     body = await request.json()
     svc.check_run_rate(ws_id, get_client_ip(request))
-    return svc.quiz(ws_id, body.get("count"), bool(body.get("focus_weak", False)))
+    return svc.quiz(
+        ws_id, body.get("count"), bool(body.get("focus_weak", False)),
+        async_mode=wants_async(request),
+    )
 
 
 @app.post("/api/grade")
@@ -122,7 +129,7 @@ async def api_grade(request: Request, svc: Service = Depends(get_service)) -> di
     if not answer or len(answer) > settings.MAX_ANSWER_CHARS:
         raise AppError(400, "BAD_ANSWER", "Answer is required and must be under 2000 characters.")
     svc.check_run_rate(ws_id, get_client_ip(request))
-    return svc.grade(ws_id, question_id, answer)
+    return svc.grade(ws_id, question_id, answer, async_mode=wants_async(request))
 
 
 @app.post("/api/plan")
@@ -132,7 +139,7 @@ async def api_plan(request: Request, svc: Service = Depends(get_service)) -> dic
         request.state.new_workspace_token = token
     body = await request.json()
     svc.check_run_rate(ws_id, get_client_ip(request))
-    return svc.plan(ws_id, body.get("exam_date"))
+    return svc.plan(ws_id, body.get("exam_date"), async_mode=wants_async(request))
 
 
 @app.post("/api/probe")
@@ -141,7 +148,7 @@ def api_probe(request: Request, svc: Service = Depends(get_service)) -> dict[str
     if is_new:
         request.state.new_workspace_token = token
     svc.check_run_rate(ws_id, get_client_ip(request))
-    return svc.probe(ws_id)
+    return svc.probe(ws_id, async_mode=wants_async(request))
 
 
 @app.get("/api/runs/latest")
@@ -170,6 +177,21 @@ def api_source_page(
     if ws_id is None:
         raise AppError(404, "NOT_FOUND", "Source page not found.")
     return svc.page_text(ws_id, doc_id, page)
+
+
+@app.get("/api/export/study-guide.pdf")
+def api_export_study_guide(
+    request: Request, svc: Service = Depends(get_service)
+) -> Response:
+    ws_id = svc.lookup_workspace(request.cookies.get(COOKIE_NAME))
+    if ws_id is None:
+        raise AppError(404, "NOT_FOUND", "Open the study desk before exporting a study guide.")
+    filename, pdf = svc.study_guide_pdf(ws_id)
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.post("/api/upload")
