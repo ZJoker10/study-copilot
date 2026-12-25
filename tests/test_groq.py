@@ -6,7 +6,17 @@ import httpx
 import pytest
 
 from app.config import Settings
-from app.contracts import BatchJudgeItem, Citation, JudgeVerdict
+from app.contracts import (
+    BatchJudgeItem,
+    Citation,
+    GradeDraft,
+    GroundedAnswer,
+    JudgeVerdict,
+    QuestionBatch,
+    QuestionDraft,
+    RubricCriterion,
+    RubricResult,
+)
 from app.llm.base import LLMInvalidOutput, LLMRateLimited, LLMTimeout, LLMUnavailable
 from app.llm.groq import GroqProvider, create_provider
 from app.llm.schema import prepare_schema
@@ -261,6 +271,133 @@ def test_groq_invalid_output():
     )
     with pytest.raises(LLMInvalidOutput):
         provider.generate_structured("test", "", "q", Citation)
+
+
+def test_groq_400_json_validate_failed_is_invalid_output():
+    calls = {"n": 0}
+
+    def handler(_: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "message": "max completion tokens reached before generating a valid document",
+                    "type": "invalid_request_error",
+                    "code": "json_validate_failed",
+                }
+            },
+        )
+
+    provider = GroqProvider(
+        _settings(),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    with pytest.raises(LLMInvalidOutput, match="malformed or truncated"):
+        provider.generate_structured("test", "", "q", Citation)
+    assert calls["n"] == 1
+
+
+def test_groq_400_other_error_is_unavailable():
+    provider = GroqProvider(
+        _settings(),
+        client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda _: httpx.Response(400, json={"error": {"code": "invalid"}})
+            )
+        ),
+        sleep=lambda _: None,
+    )
+    with pytest.raises(LLMUnavailable):
+        provider.generate_structured("test", "", "q", Citation)
+
+
+def test_quiz_draft_uses_configured_output_budget():
+    from app.agents import quiz as quiz_agent
+
+    question = QuestionDraft(
+        topic="Graphs",
+        prompt="What weights does Dijkstra require?",
+        expected_answer="Non-negative edge weights.",
+        rubric=[RubricCriterion(criterion="States non-negative weights", points=2)],
+        citations=[Citation(doc_id="d", page=1, quote="q")],
+    )
+    payload = QuestionBatch(questions=[question]).model_dump_json()
+    captured = {}
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(req.content)
+        return _completion(payload)
+
+    settings = _settings(LLM_MAX_OUTPUT_TOKENS=4096)
+    provider = GroqProvider(
+        settings,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    drafts = quiz_agent.draft_questions(provider, ["Graphs"], "SOURCES", 4)
+    assert len(drafts) == 1
+    assert captured["body"]["max_tokens"] == 4096
+
+
+def test_answer_and_grade_use_configured_output_budget():
+    from app.agents import quiz as quiz_agent
+    from app.agents import retrieval
+
+    citation = Citation(doc_id="d", page=1, quote="q")
+    saw = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        saw.append(body["max_tokens"])
+        name = body["response_format"]["json_schema"]["name"]
+        if name == "GroundedAnswer":
+            payload = GroundedAnswer(
+                answerable=True,
+                answer="Non-negative weights.",
+                citations=[citation],
+                claims=[],
+            ).model_dump_json()
+        elif name == "GradeDraft":
+            payload = GradeDraft(
+                rubric_results=[RubricResult(criterion_index=0, points=0, explanation="No answer")],
+                awarded_points=0,
+                feedback="No answer given.",
+                missing_points=["States non-negative weights"],
+                citations=[citation],
+            ).model_dump_json()
+        else:
+            raise AssertionError(f"Unexpected schema {name}")
+        return _completion(payload)
+
+    provider = GroqProvider(
+        _settings(LLM_MAX_OUTPUT_TOKENS=4096),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    retrieval.draft_answer(provider, "Q?", "SOURCES")
+    question = QuestionDraft(
+        topic="Graphs",
+        prompt="What weights?",
+        expected_answer="Non-negative.",
+        rubric=[RubricCriterion(criterion="States condition", points=2)],
+        citations=[citation],
+    )
+    quiz_agent.grade_answer(provider, question, "I don't know.", "SOURCES")
+    assert saw == [4096, 4096]
+
+
+def test_friendly_llm_error_distinguishes_invalid_output():
+    from app.services import _friendly_llm_error
+
+    invalid = _friendly_llm_error(LLMInvalidOutput("truncated"))
+    unavailable = _friendly_llm_error(LLMUnavailable("HTTP 503"))
+    assert invalid.status_code == 502
+    assert invalid.code == "LLM_INVALID_OUTPUT"
+    assert unavailable.status_code == 503
+    assert unavailable.code == "LLM_UNAVAILABLE"
+    assert "no API key" not in unavailable.message
 
 
 def test_groq_embed_unavailable():

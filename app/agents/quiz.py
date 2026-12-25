@@ -28,7 +28,7 @@ def draft_questions(
         f"COUNT: {count}\nSOURCES:\n{source_context}"
     )
     result = llm.generate_structured(
-        "quiz_draft", SYSTEM_QUIZ_DRAFT, user, QuestionBatch, max_output_tokens=2048
+        "quiz_draft", SYSTEM_QUIZ_DRAFT, user, QuestionBatch
     )
     return result.parsed.questions[:count]
 
@@ -60,7 +60,7 @@ def grade_answer(
         f"STUDENT ANSWER: {student_answer}\nSOURCES:\n{source_context}"
     )
     result = llm.generate_structured(
-        "grade", SYSTEM_GRADE, user, GradeDraft, max_output_tokens=1024
+        "grade", SYSTEM_GRADE, user, GradeDraft
     )
     return result.parsed
 
@@ -79,6 +79,6 @@ def repair_grade(
         f"SOURCES:\n{source_context}"
     )
     result = llm.generate_structured(
-        "grade_repair", SYSTEM_GRADE_REPAIR, user, GradeDraft, max_output_tokens=1024
+        "grade_repair", SYSTEM_GRADE_REPAIR, user, GradeDraft
     )
     return result.parsed

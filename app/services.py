@@ -102,8 +102,9 @@ def _friendly_llm_error(exc: LLMError) -> AppError:
     return AppError(
         503,
         "LLM_UNAVAILABLE",
-        "The LLM provider is unavailable or no API key is configured. "
-        "Set GROQ_API_KEY (or GEMINI_API_KEY with LLM_PROVIDER=gemini).",
+        "The LLM provider is unavailable or rejected the request. "
+        "Check the provider status and API key (GROQ_API_KEY, or GEMINI_API_KEY "
+        "with LLM_PROVIDER=gemini), then retry.",
     )
 
 

@@ -122,7 +122,7 @@ def draft_answer(llm, question: str, source_context: str):
 
     return llm.generate_structured(
         "answer", SYSTEM_ANSWER, f"QUESTION: {question}\nSOURCES:\n{source_context}",
-        GroundedAnswer, max_output_tokens=1200,
+        GroundedAnswer,
     ).parsed
 
 
@@ -137,5 +137,5 @@ def repair_answer(llm, question: str, issues: list[str], source_context: str):
         "repair_answer",
         SYSTEM_REPAIR_ANSWER,
         f"ISSUES: {json.dumps(issues)}\nQUESTION: {question}\nSOURCES:\n{source_context}",
-        GroundedAnswer, max_output_tokens=1200,
+        GroundedAnswer,
     ).parsed

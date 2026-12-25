@@ -160,7 +160,7 @@ def verify_summary(
 
 def _judge(llm: BaseLLM, system: str, user: str) -> tuple[str, list[str]]:
     result = llm.generate_structured(
-        "verify", system, user, JudgeVerdict, temperature=0.0, max_output_tokens=512
+        "verify", system, user, JudgeVerdict, temperature=0.0
     )
     return result.parsed.verdict, result.parsed.issues
 
@@ -328,7 +328,7 @@ def verify_questions_batch(
     result = llm.generate_structured(
         "verify", SYSTEM_JUDGE_QUESTIONS_BATCH,
         f"SOURCES:\n{source_context}\n\nQUESTIONS:\n{payload}",
-        BatchJudgeVerdict, temperature=0.0, max_output_tokens=1024,
+        BatchJudgeVerdict, temperature=0.0,
     )
     by_index: dict[int, BatchJudgeItem] = {item.index: item for item in result.parsed.verdicts}
     for i in call_indices:

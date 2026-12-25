@@ -147,6 +147,10 @@ class GroqProvider(BaseLLM):
                             continue
                         raise LLMUnavailable(f"HTTP {resp.status_code} from Groq after retries")
                     if resp.status_code >= 400:
+                        if resp.status_code == 400 and self._error_code(resp) == "json_validate_failed":
+                            raise LLMInvalidOutput(
+                                "Groq rejected malformed or truncated structured output (HTTP 400)."
+                            )
                         raise LLMUnavailable(f"HTTP {resp.status_code} from Groq")
 
                     data = resp.json()
@@ -189,6 +193,18 @@ class GroqProvider(BaseLLM):
         if rate_limited is not None:
             raise rate_limited
         raise LLMUnavailable("Groq call failed after all retries.")
+
+    @staticmethod
+    def _error_code(resp: httpx.Response) -> str:
+        """Extract the provider error code without exposing response bodies in messages."""
+        try:
+            payload = resp.json()
+        except Exception:
+            return ""
+        error = payload.get("error") if isinstance(payload, dict) else None
+        if isinstance(error, dict):
+            return str(error.get("code") or "")
+        return ""
 
     @staticmethod
     def _retry_after(resp: httpx.Response) -> float | None:
