@@ -35,6 +35,15 @@ def test_index_and_assets():
         "Where to read",
         "Show full timeline",
         "Test the fact-checker",
+        "Verified score",
+        "Retake this quiz",
+        "Review each question",
+        "Only grades confirmed by the fact-checker are saved and counted.",
+        "/api/ask?async=1",
+        "/api/quiz?async=1",
+        "/api/grade?async=1",
+        "/api/probe?async=1",
+        "/api/export/study-guide.pdf",
     ):
         joined = index.text + js
         assert copy in joined, copy
@@ -46,6 +55,13 @@ def test_index_and_assets():
     assert 'id="trace-toggle"' in index.text
     assert 'id="chat-probe-shortcut"' in index.text
     assert 'id="cite-preview"' in index.text
+    assert 'id="guide-download"' in index.text
+    assert 'id="source-guide-link"' in index.text
+    assert 'id="upload-feedback"' in index.text
+    assert 'id="course-feedback"' in index.text
+    assert 'id="probe-switch-demo"' in index.text
+    assert 'id="needs-upload-btn"' in index.text
+    assert 'id="needs-demo-btn"' in index.text
     css = client.get("/static/app.css").text
     for color in ("#E2E8F0", "#FFFFFF", "#1D2140", "#FF47A3", "#00D4FF", "#16875A", "#C4342D"):
         assert color in css
