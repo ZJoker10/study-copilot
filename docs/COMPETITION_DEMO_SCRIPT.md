@@ -3,14 +3,14 @@
 **Target length:** 2:50–3:20 (within Devpost's 2–4 minute guidance)  
 **Format:** 1440×900 or 1920×1080, 100% browser zoom, light theme, bookmarks hidden, notifications off  
 **Live app:** <https://study-copilot-xd5s.onrender.com/>  
-**Deployment note:** record only after the competition branch is deployed with explicit approval and verified in a fresh incognito window. The live site currently serves `main` @ `8a92a46`; the script describes the competition branch's behavior and labels (`Reset workspace`, trace card, etc.).
+**Deployment note (2026-12-26):** record only after a deployment containing `508bed2`/`49da1d5` is approved and verified in a fresh incognito window. The live site currently serves `a7adb01` (competition trace/verification/hardening work plus 50 MB upload limit); `508bed2`/`49da1d5` are local pending approval. The script describes the current competition-branch behavior and labels (`Reset workspace`, trace card, etc.).
 
 ## Before recording
 
-- [ ] Confirm the deployed build is the approved competition commit (check `/health` and that the page has the expected UI; run one fresh incognito pass).
+- [ ] Confirm the deployed build is the approved competition commit containing `508bed2`/`49da1d5` (check `/health`, the expected UI, and the model reported in trace/`model_used`; run one fresh incognito pass).
 - [ ] Wake the Render instance and wait for the first load to finish. Cold starts can take about a minute.
 - [ ] Set up a short text-based PDF with clear section headings (1–2 pages) only if you plan to show the optional own-PDF segment. A heading-rich PDF derives topics without extra LLM calls; the upload still makes at most one overview call.
-- [ ] Check Groq quota and avoid `QUOTA_EXCEEDED` on camera. Do not fake a failed call. If quota is low, follow the compact path and use cached demo results (the UI will label a cached probe result).
+- [ ] Check Groq quota and avoid `QUOTA_EXCEEDED` on camera. Free-tier `openai/gpt-oss-20b` has an 8,000 tokens/minute window; consecutive calls can wait through 429 retries (observed 43–62 s for grade/4-question quiz) and may fail if retries exhaust. Do not fake a failed call. If quota is low, follow the compact path and use cached demo results (the UI will label a cached probe result). A 2-question quiz is the faster, more reliable on-camera choice; a 4-question quiz can return only 2 verified survivors after rejecting/repairing drafts.
 - [ ] Do one silent rehearsal, then click **Reset workspace** if you want fresh live generation on camera (Reset clears this process's shared demo cache and returns the workspace to the empty screen). Click **Try the demo course** only when recording starts on the demo, or start on the empty screen to show the empty-first flow.
 - [ ] Open DevTools Network/Console once to confirm no errors; close DevTools and any private tabs before recording. Never show `.env`, API keys, terminal output, or other browser tabs.
 
@@ -63,5 +63,5 @@ Do **not** cut the deliberate-false-claim explanation, the **GRADE VERIFIED** sc
 
 ## Reference screenshots
 
-- [fact-checker-rejection.png](fact-checker-rejection.png) — live deliberate-false-claim rejection card (captured on `main` @ `8a92a46`).
-- [plan-change.png](plan-change.png) — live quiz-driven plan version change with signed minute deltas (captured on `main` @ `8a92a46`).
+- [fact-checker-rejection.png](fact-checker-rejection.png) — live deliberate-false-claim rejection card (captured on `main` @ `8a92a46`; historical).
+- [plan-change.png](plan-change.png) — live quiz-driven plan version change with signed minute deltas (captured on `main` @ `8a92a46`; historical).

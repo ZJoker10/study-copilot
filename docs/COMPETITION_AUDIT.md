@@ -1,6 +1,8 @@
 # Study Copilot — Zyrelyx Competition Audit
 
-Audit date: **2026-12-25**. Baseline audited: `main` @ `8a92a46` (tag `v1.0-submission`), 69 passing tests, live app at <https://study-copilot-xd5s.onrender.com/>. Working branch: `competition/zyrelyx`.
+Audit date: **2026-12-25** (historical baseline audit). Baseline audited: `main` @ `8a92a46` (tag `v1.0-submission`), 69 passing tests, live app at <https://study-copilot-xd5s.onrender.com/>. Working branch: `competition/zyrelyx`.
+
+> **Historical record — superseded for current status.** Since this baseline audit, Phases A–D and H1 were pushed/deployed as `a7adb01`, and local commits `508bed2`/`49da1d5` added live-quiz token-budget and per-draft repair fixes (92 tests local). See [FINAL_SUBMISSION_AUDIT.md](FINAL_SUBMISSION_AUDIT.md) for current state, risk register, and CONDITIONAL GO rationale.
 
 This audit is deliberately blunt. It separates what the code actually does from what the existing write-up claims, then ranks improvements by judging weight and risk. Requirement-by-requirement compliance is in `docs/COMPETITION_REQUIREMENTS.md`.
 
@@ -101,7 +103,7 @@ Ordered for the judging rubric and constrained by the project rules (no rewrite/
 
 ## 7. Implementation phases — status
 
-Phases A–D are complete locally on `competition/zyrelyx`; Phase E (push/deploy/video/Devpost) awaits explicit approval and entrant actions. No push, deploy, tag move, or history rewrite has been done.
+Phases A–D were completed on `competition/zyrelyx`; through `a7adb01` they are pushed/deployed (2026-12-26), while local `508bed2`/`49da1d5` and audit docs await explicit push/deploy approval. Phase E also still needs video/Devpost/entrant eligibility actions. No tag move or history rewrite has been done.
 
 1. **Phase A — Trust core (P0-1, P0-2, P0-4) — DONE (`7ce9b1e`):** structured trace schema (`kind`, `attempt`, `event_version`) + additive migrations + workflow instrumentation; claim-level verification and course-scoped citations; exact 60-minute per-day planner budget. Verified by unit/integration tests, ruff, `node --check`.
 2. **Phase B — Evidence (P0-3) — DONE (`57a7040`):** `tests/evaluation/` (8 scenarios, 36 checks) + deterministic JSON/Markdown report + [EVALUATION.md](EVALUATION.md). Reproducible offline; results labeled synthetic.

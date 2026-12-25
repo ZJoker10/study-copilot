@@ -1,9 +1,23 @@
 # Study Copilot — Final Adversarial Review
 
-**Branch:** `competition/zyrelyx` (local, unpushed)  
-**Commits reviewed:** `7ce9b1e` (Phase A), `57a7040` (Phase B), `fd860e6` (Phase C), `15e248a` (Phase D docs), `d036844` (Phase D metadata), plus the post-review fix described in §7.  
-**Live URL at review time:** <https://study-copilot-xd5s.onrender.com/> still serves `main` @ `8a92a46`; the reviewed branch has **not** been deployed or pushed.  
+**Original review date:** 2026-12-25. **Updated:** 2026-12-26 (H2/H3 addendum below; current-state audit in [FINAL_SUBMISSION_AUDIT.md](FINAL_SUBMISSION_AUDIT.md)).
+**Branch:** `competition/zyrelyx` (original review: `01071c5`, local unpushed; current code HEAD: `49da1d5`).
+**Commits reviewed originally:** `7ce9b1e` (Phase A), `57a7040` (Phase B), `fd860e6` (Phase C), `15e248a` (Phase D docs), `d036844` (Phase D metadata), plus the post-review H1 fix described in §7 (`01071c5`). Later commits `a7adb01` (50 MB upload limit), `508bed2` (output-token budget/Groq error classification), and `49da1d5` (per-draft quiz repair) are covered by the addendum.
+**Live URL:** <https://study-copilot-xd5s.onrender.com/> served `main` @ `8a92a46` at original review time; as of 2026-12-26 it serves `a7adb01` (pushed to `origin/main` and `origin/competition/zyrelyx` and deployed). `508bed2`/`49da1d5` remain local pending explicit approval.
 **Official competition:** Zyrelyx Global AI Hackathon (`zyrelyx-global-ai-hackathon.devpost.com`), deadline 2026-12-31 20:45 IST (see [COMPETITION_REQUIREMENTS.md](COMPETITION_REQUIREMENTS.md)).
+
+---
+
+## 0. 2026-12-26 addendum — H2/H3 live-quiz defects and current status
+
+Two further genuine HIGH defects surfaced when exercising the real Groq API locally with `GROQ_MODEL=openai/gpt-oss-20b`; both were fixed with regression tests:
+
+- **H2 — Tight per-call output-token caps truncated reasoning-model JSON, and Groq HTTP 400 `json_validate_failed` was misclassified as `LLMUnavailable`.** Quiz/retrieval/verifier passed small `max_output_tokens` caps (e.g. 700–1200), truncating `gpt-oss-20b` structured JSON; Groq returned HTTP 400 and the app surfaced `LLM_UNAVAILABLE`, making live quizzes appear provider-down. **Fixed in `508bed2`:** all structured calls use `LLM_MAX_OUTPUT_TOKENS` (default 4096), Groq HTTP 400 `json_validate_failed` maps to `LLMInvalidOutput` without retrying, and the generic unavailable message was corrected. Regression tests added in `tests/test_groq.py`.
+- **H3 — Only the first deterministically rejected quiz draft was repaired; multiple paraphrased quotes caused `QUIET_VERIFIER`.** When several drafts failed deterministic verbatim-quote checks, the repair loop handled at most one rejected draft, leaving the quiz below `QUIZ_MIN_QUESTIONS`. **Fixed in `49da1d5`:** every deterministically rejected draft gets its own single bounded repair and re-check; quiz prompts require word-for-word citation quotes; regression test `test_quiz_repairs_every_rejected_draft` added and synthetic evaluation artifacts regenerated (still 36/36 across 8 scenarios).
+
+**Current verification (local `competition/zyrelyx` @ `49da1d5`):** **92 pytest tests passed** (one upstream warning), `ruff check .` clean, `node --check app/static/app.js` clean, 36/36 synthetic checks with byte-identical reports. Local real-Groq `openai/gpt-oss-20b` checks: quiz count=2 succeeded in 3.2 s (2 verified); quiz count=4 succeeded in 61.9 s with 2 verified survivors out of 4 after per-draft repairs and multiple 429 waits; quiz→grade `"I don't know."`→plan succeeded in ~43 s (attempt-1 missing citations rejected, repair + judge supported, saved 0/7, plan v2); probe+ask succeeded in 4.46 s with one 429. Free-tier headers reported 8,000 TPM / 100 requests/day; 429 waits and possible `QUOTA_EXCEEDED` remain disclosed residual risks. Live `a7adb01` reported `primary_model: openai/gpt-oss-20b` despite `render.yaml` declaring `openai/gpt-oss-120b`; verify Render env.
+
+**Current readiness verdict: CONDITIONAL GO** (see [FINAL_SUBMISSION_AUDIT.md](FINAL_SUBMISSION_AUDIT.md) and §10). Technical gate on `49da1d5` is GO for a hackathon prototype; submission remains conditional on explicit push/deploy approval, fresh live E2E on the new commit, video recording/upload, Devpost completion, and written resolution/acceptance of eligibility and original-build-window questions. Original review content below is retained as the 2026-12-25 record.
 
 **Severity rubric used here:**
 - **CRITICAL** — security/isolation breach, secret exposure, or total failure of the core claim in normal use.
@@ -19,10 +33,10 @@ This review distinguishes **quotation existence / deterministic guardrail behavi
 
 **No CRITICAL vulnerabilities were found. One genuine HIGH correctness defect was found and fixed with a regression test** (§3 H1, §7): the shared demo quiz cache returned workspace-owned `quiz_id` and question IDs from the first user who populated the cache, so every later workspace's demo quiz could not be graded, and `focus_weak` quizzes ignored mastery changes.
 
-After that fix, the code on `competition/zyrelyx` passes **85 pytest tests**, `ruff check .`, `node --check app/static/app.js`, and the **36/36 offline synthetic evaluation checks** with byte-identical committed reports. Security headers/CSP, `BAD_ORIGIN` checks, fail-closed run deadlines, bounded LRU caching, grade traceability/persistence, and the injected-prompt escaping tests all hold under adversarial probes.
+After that fix, the code on `competition/zyrelyx` at the original review point passed **85 pytest tests** (current HEAD after H2/H3: **92**), `ruff check .`, `node --check app/static/app.js`, and the **36/36 offline synthetic evaluation checks** with byte-identical committed reports. Security headers/CSP, `BAD_ORIGIN` checks, fail-closed run deadlines, bounded LRU caching, grade traceability/persistence, and the injected-prompt escaping tests all hold under adversarial probes.
 
 **Technical code verdict: GO for the reviewed branch as a hackathon prototype.**  
-**Submission verdict: NO-GO until entrant actions are completed** — the reviewed branch is not deployed (live URL serves an older commit), no technical walkthrough video or Devpost submission exists, and student/build-window eligibility questions remain unanswered. Seven MEDIUM issues (§4) are disclosed rather than silently patched, because the fix scope was limited to genuine CRITICAL/HIGH defects.
+**Original submission verdict (2026-12-25): NO-GO until entrant actions are completed.** Current verdict in §0 addendum: **CONDITIONAL GO** — `a7adb01` is now pushed/deployed, but `508bed2`/`49da1d5` are local, no walkthrough video or Devpost submission exists, and student/build-window eligibility questions remain unanswered. Seven MEDIUM issues (§4) are disclosed rather than silently patched, because the fix scope was limited to genuine CRITICAL/HIGH defects.
 
 ---
 
@@ -142,18 +156,18 @@ Additional code-level checks performed: `app/agents/verifier.py` (deterministic 
 
 ## 8. Remaining limitations
 
-- **Live model behavior is unmeasured on this branch.** The 36/36 evaluation result uses `FakeLLMProvider`; it proves guardrail/workflow invariants, not live Groq/Gemini accuracy, semantic grading quality, latency, or cost. Historical live timings in `README.md` belong to `main` @ `8a92a46` and predate this branch.
+- **Live model behavior is only sampled.** The 36/36 evaluation result uses `FakeLLMProvider`; it proves guardrail/workflow invariants, not live Groq/Gemini accuracy, semantic grading quality, latency, or cost. Historical live timings in `README.md` belong to `main` @ `8a92a46`; the 2026-12-26 addendum records small-sample local Groq `openai/gpt-oss-20b` observations and the remaining free-tier 429/TPM risk.
 - **MEDIUM items M1–M7 remain open** by design of this fix scope (CRITICAL/HIGH only). In particular, course-summary verification is quote-presence only, `model_used` is absent on failed runs, and IP rate limiting is spoofable behind a trusted proxy.
 - **Prototype scalability:** single process, `MAX_WORKERS=2` in-process executor, process-local rate limits and cache, SQLite + local upload disk, Render free-tier ephemeral storage, cold starts, no run cancellation, no retention cleanup.
 - **Retrieval and input limits:** FTS5 keyword retrieval only (no embeddings/hybrid/OCR); PDFs ≤50 MB by default (env-configurable via `MAX_UPLOAD_BYTES`) / 100 pages with ≥50 extractable characters; untrusted source wrapping reduces but cannot mathematically guarantee resistance to prompt injection against a live LLM.
 - **Identity and privacy:** anonymous `HttpOnly` cookie workspaces, no accounts/roles/retention guarantees; do not upload confidential documents.
-- **Deployment state:** reviewed code is local; the live URL serves `main` @ `8a92a46`.
+- **Deployment state (2026-12-26):** the live URL serves `a7adb01` (Phase A–D + H1 + 50 MB limit); local HEAD `49da1d5` adds H2/H3 fixes and audit-doc refresh pending explicit approval.
 
 ---
 
 ## 9. Competition risks
 
-1. **Deployment lag (highest technical risk):** judges visiting the live URL see `main` @ `8a92a46`, not the reviewed branch with structured traces, claim-level verification, exact planner budgets, hardening, and the H1 fix. A fresh incognito live smoke is required after any approved push/deploy.
+1. **Deployment lag (highest technical risk):** judges visiting the live URL see `a7adb01` (structured traces, claim-level verification, exact planner budgets, hardening, H1 fix), not local HEAD `49da1d5` with the H2 output-token/error-classification fix and H3 per-draft quiz repair. A fresh incognito live smoke is required after any approved push/deploy.
 2. **Missing deliverables:** no 2–4 minute public/unlisted walkthrough video, no Devpost submission/confirmation. Deadline: 2026-12-31 20:45 IST.
 3. **Eligibility / build-window risk:** student-only eligibility, country/age/team confirmations, and prior external history (the first tracked commit `c1a663e` is already a substantial scaffold) are unresolved in the repository. Entrant must contact `zyrelyx@gmail.com` and keep written replies; no compliance or eligibility is claimed here.
 4. **Presentation accuracy risk:** do not present 36/36 synthetic checks as live-model accuracy; do not present the course summary as semantically verified (M2); correct or avoid the `LLM_CONFIG_MISSING` and "token usage on `model_used`" statements in `docs/ARCHITECTURE.md` (M1) when copying architecture text into Devpost.
@@ -163,9 +177,9 @@ Additional code-level checks performed: `app/agents/verifier.py` (deterministic 
 
 ## 10. Go / no-go deployment recommendation
 
-**Recommendation: CONDITIONAL GO for pushing/deploying the reviewed commit; NO-GO for calling the submission complete today.**
+**Original recommendation (2026-12-25): CONDITIONAL GO for pushing/deploying the reviewed commit; NO-GO for calling the submission complete today.** Current recommendation after H2/H3 (2026-12-26): **CONDITIONAL GO** — see [FINAL_SUBMISSION_AUDIT.md](FINAL_SUBMISSION_AUDIT.md).
 
-Technical gate on `competition/zyrelyx` after H1: **GO** — no CRITICAL issues, one HIGH issue fixed and regression-tested, 85 tests / ruff / JS syntax / 36 synthetic checks green. The honest go/no-go for the competition is **NO-GO until all of the following are completed and evidenced**:
+Technical gate on `competition/zyrelyx` after H1/H2/H3: **GO** — no CRITICAL issues, three HIGH issues fixed and regression-tested (H1, H2, H3), 92 tests / ruff / JS syntax / 36 synthetic checks green, plus small-sample real-Groq checks. The honest go/no-go for the competition is **CONDITIONAL GO, and NO-GO if the conditions are not completed and evidenced**:
 
 1. **Explicit approval** to push `competition/zyrelyx` (no force-push, do not move `v1.0-submission`) and deploy the reviewed commit to Render; run a fresh incognito live E2E (empty-first, demo activation, fact-checker `REJECTED`, ask, quiz → grade, plan change, study guide, own PDF upload, reset) and record date/model/results.
 2. **Record and upload** the 2–4 minute walkthrough video; verify logged-out playback; add URL to Devpost.
@@ -173,4 +187,4 @@ Technical gate on `competition/zyrelyx` after H1: **GO** — no CRITICAL issues,
 4. **Resolve eligibility and build-window questions** with the organizer and retain written replies; disclose any pre-2026-12-01 or external prior work rather than rewriting history.
 5. **Optional but recommended presentation cleanup** for M1/M2 wording before copying `ARCHITECTURE.md` into Devpost (outside the CRITICAL/HIGH fix scope of this review).
 
-If items 1–4 cannot be completed before the deadline, the live `main` @ `8a92a46` build remains a working, honest fallback, but it does **not** include the Phase A–D hardening and H1 fix reviewed here.
+If items 1–4 cannot be completed before the deadline, the live `a7adb01` build remains a working, honest fallback (it includes Phase A–D hardening and H1), but it does **not** include the H2 output-token/error-classification fix or H3 per-draft quiz repair, and its free-tier 429 risk remains.
