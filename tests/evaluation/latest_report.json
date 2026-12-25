@@ -1,0 +1,328 @@
+{
+  "provider": "FakeLLMProvider (offline synthetic; not live-model accuracy)",
+  "scenario_count": 8,
+  "scenarios": [
+    {
+      "cases": [
+        {
+          "detail": "withheld=True reason=verification_failed",
+          "name": "fabricated_quote_is_withheld",
+          "passed": true
+        },
+        {
+          "detail": "verify_calls=0 kinds=['run_started', 'retrieval', 'draft', 'verify', 'repair', 'verify', 'withheld', 'model', 'run_finished']",
+          "name": "judge_is_not_called_on_deterministic_reject",
+          "passed": true
+        },
+        {
+          "detail": "withheld=True reason=not_answerable",
+          "name": "model_declared_not_answerable_is_withheld",
+          "passed": true
+        },
+        {
+          "detail": "actions=['run_started', 'fts5_search', 'draft_answer', 'withhold_answer', 'model_used', 'run_finished']",
+          "name": "not_answerable_never_reaches_verifier",
+          "passed": true
+        }
+      ],
+      "id": "unsupported_answer_withholding",
+      "metrics": {
+        "fabricated_answers_tested": 1,
+        "fabricated_answers_withheld": 1,
+        "judge_calls_on_deterministic_reject": 0
+      },
+      "summary": {
+        "cases_passed": 4,
+        "cases_total": 4,
+        "pass_rate": 1.0
+      },
+      "title": "Unsupported answers are withheld fail-closed"
+    },
+    {
+      "cases": [
+        {
+          "detail": "issues=[]",
+          "name": "verbatim_quote_on_cited_page_is_accepted",
+          "passed": true
+        },
+        {
+          "detail": "issues=['Quote not found verbatim on Lecture 4 page 4.']",
+          "name": "tampered_quote_is_rejected",
+          "passed": true
+        },
+        {
+          "detail": "issues=['Quote not found verbatim on Lecture 4 page 3.']",
+          "name": "quote_on_wrong_page_is_rejected",
+          "passed": true
+        },
+        {
+          "detail": "issues=['Quote not found verbatim on Lecture 4 page 4.']",
+          "name": "empty_quote_is_rejected",
+          "passed": true
+        },
+        {
+          "detail": "issues=['Cited source is not part of this course (page 4).']",
+          "name": "cross_course_citation_is_rejected_without_leaking_doc_id",
+          "passed": true
+        }
+      ],
+      "id": "citation_tamper_rejection",
+      "metrics": {
+        "cross_course_citations_rejected": 1,
+        "cross_course_citations_tested": 1,
+        "tampered_citations_rejected": 2,
+        "tampered_citations_tested": 2,
+        "valid_citations_accepted": 1,
+        "valid_citations_tested": 1
+      },
+      "summary": {
+        "cases_passed": 5,
+        "cases_total": 5,
+        "pass_rate": 1.0
+      },
+      "title": "Deterministic quote-on-page and course-scope checks"
+    },
+    {
+      "cases": [
+        {
+          "detail": "answerable=True withheld=False",
+          "name": "single_repair_recovers_verified_answer",
+          "passed": true
+        },
+        {
+          "detail": "verify=[(1, 'rejected'), (2, 'ok')] repairs=1 judge_calls=1",
+          "name": "recovery_trace_records_attempt_1_repaired_and_attempt_2_verified",
+          "passed": true
+        },
+        {
+          "detail": "withheld=True reason=verification_failed",
+          "name": "second_rejection_withholds_answer",
+          "passed": true
+        },
+        {
+          "detail": "repairs=1 verify=[(1, 'rejected'), (2, 'rejected')] judge_calls=0",
+          "name": "repair_limit_is_one_round",
+          "passed": true
+        }
+      ],
+      "id": "repair_recovery_and_limit",
+      "metrics": {
+        "repair_limit_cases": 1,
+        "repair_limit_enforced": 1,
+        "repair_recoveries": 1,
+        "repair_recovery_cases": 1
+      },
+      "summary": {
+        "cases_passed": 4,
+        "cases_total": 4,
+        "pass_rate": 1.0
+      },
+      "title": "Bounded one-repair policy recovers or withholds"
+    },
+    {
+      "cases": [
+        {
+          "detail": "dropped=1 questions=2",
+          "name": "bad_draft_is_dropped_and_verified_quiz_succeeds",
+          "passed": true
+        },
+        {
+          "detail": "verify_calls=1",
+          "name": "batch_judge_only_sees_deterministically_valid_drafts",
+          "passed": true
+        },
+        {
+          "detail": "error_code=QUIET_VERIFIER",
+          "name": "quiz_below_minimum_is_withheld_with_quiet_verifier",
+          "passed": true
+        },
+        {
+          "detail": "purposes=['quiz_draft', 'quiz_repair', 'verify']",
+          "name": "withheld_quiz_trace_records_withheld_event_and_repair",
+          "passed": true
+        }
+      ],
+      "id": "quiz_rejection",
+      "metrics": {
+        "bad_drafts_rejected": 1,
+        "bad_drafts_tested": 1,
+        "below_minimum_quizzes_tested": 1,
+        "below_minimum_quizzes_withheld": 1
+      },
+      "summary": {
+        "cases_passed": 4,
+        "cases_total": 4,
+        "pass_rate": 1.0
+      },
+      "title": "Quiz drafts are deterministically filtered, repaired once, or withheld"
+    },
+    {
+      "cases": [
+        {
+          "detail": "saved=False issues=['awarded_points 5 != rubric sum 3.', 'awarded_points exceeds rubric maximum.']",
+          "name": "arithmetic_mismatch_is_rejected",
+          "passed": true
+        },
+        {
+          "detail": "calls=['grade', 'grade_repair'] plan_unchanged=True",
+          "name": "arithmetic_reject_skips_judge_and_keeps_plan_and_answers_unchanged",
+          "passed": true
+        },
+        {
+          "detail": "saved=False verification={'attempts': 2, 'judge_called': True, 'verdict': 'unsupported', 'issues': ['Judge says unsupported.']}",
+          "name": "judge_reject_after_one_repair_withholds_grade",
+          "passed": true
+        },
+        {
+          "detail": "plan advanced once from the later verified grade only",
+          "name": "rejected_grade_does_not_mutate_mastery_plan_or_answers",
+          "passed": true
+        },
+        {
+          "detail": "saved=True plan_version=2",
+          "name": "verified_grade_is_saved_and_replans",
+          "passed": true
+        }
+      ],
+      "id": "grade_traceability",
+      "metrics": {
+        "invalid_arithmetic_grades_rejected": 1,
+        "invalid_arithmetic_grades_tested": 1,
+        "rejected_grades_tested": 2,
+        "rejected_grades_without_plan_change": 1
+      },
+      "summary": {
+        "cases_passed": 5,
+        "cases_total": 5,
+        "pass_rate": 1.0
+      },
+      "title": "Fail-closed grading with rubric arithmetic and plan-change traceability"
+    },
+    {
+      "cases": [
+        {
+          "detail": "days=10 daily=[60] summary=10-day plan, 60 min/day; balanced across all topics.",
+          "name": "daily_budget_exact_for_1_topics",
+          "passed": true
+        },
+        {
+          "detail": "days=10 daily=[60] summary=10-day plan, 60 min/day; extra time on: Eval Topic 2-0.",
+          "name": "daily_budget_exact_for_2_topics",
+          "passed": true
+        },
+        {
+          "detail": "days=10 daily=[60] summary=10-day plan, 60 min/day; balanced across all topics.",
+          "name": "daily_budget_exact_for_5_topics",
+          "passed": true
+        },
+        {
+          "detail": "days=10 daily=[60] summary=10-day plan, 60 min/day; balanced across all topics.",
+          "name": "daily_budget_exact_for_10_topics",
+          "passed": true
+        },
+        {
+          "detail": "days=10 daily=[60] summary=10-day plan, 60 min/day; balanced across all topics.",
+          "name": "daily_budget_exact_for_14_topics",
+          "passed": true
+        },
+        {
+          "detail": "minutes={'Eval Topic 2-0': 43, 'Eval Topic 2-1': 17}",
+          "name": "weaker_topic_receives_more_minutes",
+          "passed": true
+        },
+        {
+          "detail": "days=1",
+          "name": "exam_today_clamps_to_1_day",
+          "passed": true
+        },
+        {
+          "detail": "days=14",
+          "name": "far_exam_clamps_to_14_days",
+          "passed": true
+        }
+      ],
+      "id": "planner_budget_invariants",
+      "metrics": {
+        "budget_configurations_tested": 6,
+        "budget_configurations_verified": 6,
+        "clamp_cases_tested": 2,
+        "clamp_cases_verified": 2
+      },
+      "summary": {
+        "cases_passed": 8,
+        "cases_total": 8,
+        "pass_rate": 1.0
+      },
+      "title": "Planner daily budget sums exactly to 60 minutes and is deterministic"
+    },
+    {
+      "cases": [
+        {
+          "detail": "a_empty=False b_empty=True",
+          "name": "empty_workspace_cannot_see_another_workspaces_course",
+          "passed": true
+        },
+        {
+          "detail": "blocked=True",
+          "name": "cross_workspace_page_read_is_404",
+          "passed": true
+        },
+        {
+          "detail": "blocked=True owner=True",
+          "name": "cross_workspace_run_read_is_404_but_owner_can_read",
+          "passed": true
+        }
+      ],
+      "id": "workspace_isolation",
+      "metrics": {
+        "isolation_checks_passed": 3,
+        "isolation_checks_tested": 3
+      },
+      "summary": {
+        "cases_passed": 3,
+        "cases_total": 3,
+        "pass_rate": 1.0
+      },
+      "title": "Workspace data access is isolated for state, pages, and runs"
+    },
+    {
+      "cases": [
+        {
+          "detail": "cached=False calls=2",
+          "name": "first_demo_ask_runs_draft_and_judge",
+          "passed": true
+        },
+        {
+          "detail": "cached=True calls=2",
+          "name": "repeated_demo_ask_is_served_from_cache_with_zero_llm_calls",
+          "passed": true
+        },
+        {
+          "detail": "runs_first=1 runs_second=1",
+          "name": "cache_hit_does_not_create_a_new_run",
+          "passed": true
+        }
+      ],
+      "id": "demo_cache",
+      "metrics": {
+        "cache_hits": 1,
+        "cache_tests": 1,
+        "llm_calls_cached_ask": 0,
+        "llm_calls_first_ask": 2
+      },
+      "summary": {
+        "cases_passed": 3,
+        "cases_total": 3,
+        "pass_rate": 1.0
+      },
+      "title": "Demo cache reuse avoids repeated model calls"
+    }
+  ],
+  "schema_version": 1,
+  "suite": "study-copilot-deterministic-evaluation",
+  "summary": {
+    "cases_passed": 36,
+    "cases_total": 36,
+    "pass_rate": 1.0
+  }
+}
