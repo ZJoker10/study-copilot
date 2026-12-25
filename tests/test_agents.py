@@ -10,6 +10,7 @@ from app.agents.verifier import (
     verify_answer,
     verify_answer_detailed,
     verify_grade,
+    verify_grade_detailed,
     verify_probe,
     verify_questions_batch,
 )
@@ -404,3 +405,62 @@ def test_validate_grade_rejects_invalid_rubric_totals(tmp_path):
     assert bad is False and any("Quote not found" in issue for issue in issues)
     empty, issues = verify_summary(db, "", [GOOD_CITATION])
     assert empty is False and any("empty" in issue for issue in issues)
+
+
+def test_grade_traceability_reports_criterion_checks_and_judge_issues(tmp_path):
+    db = _seed_course(tmp_path)
+    rubric = [
+        RubricCriterion(criterion="One", points=2),
+        RubricCriterion(criterion="Two", points=2),
+    ]
+    llm = FakeLLMProvider()  # deterministic rejection must not call the judge
+    out_of_range = GradeDraft(
+        rubric_results=[
+            RubricResult(criterion_index=0, points=3, explanation="Too many"),
+            RubricResult(criterion_index=1, points=1, explanation="Okay"),
+        ],
+        awarded_points=4,
+        feedback="Bad arithmetic.",
+        missing_points=[],
+        citations=[GOOD_CITATION],
+    )
+    ok, issues, report = verify_grade_detailed(
+        db, llm, out_of_range, rubric, "source", course_id=1
+    )
+    assert not ok
+    assert report["judge_called"] is False
+    assert [check["in_range"] for check in report["rubric_checks"]] == [False, True]
+    assert report["arithmetic"] == {
+        "awarded_points": 4,
+        "rubric_sum": 3,
+        "rubric_max": 4,
+        "arithmetic_matches": False,
+    }
+    assert any("out of range" in issue for issue in issues)
+    assert len(llm._calls) == 0
+
+    judge_llm = FakeLLMProvider(
+        generation_items=[
+            JudgeVerdict(verdict="unsupported", issues=["Judge says unsupported."])
+        ]
+    )
+    valid = GradeDraft(
+        rubric_results=[
+            RubricResult(criterion_index=0, points=2, explanation="Good"),
+            RubricResult(criterion_index=1, points=2, explanation="Good"),
+        ],
+        awarded_points=4,
+        feedback="Looks right.",
+        missing_points=[],
+        citations=[GOOD_CITATION],
+    )
+    ok, issues, report = verify_grade_detailed(
+        db, judge_llm, valid, rubric, "source", course_id=1
+    )
+    assert not ok
+    assert report["judge_called"] is True
+    assert report["verdict"] == "unsupported"
+    assert report["judge_issues"] == ["Judge says unsupported."]
+    assert issues == ["Judge says unsupported."]
+    assert report["arithmetic"]["arithmetic_matches"] is True
+    assert [check["in_range"] for check in report["rubric_checks"]] == [True, True]

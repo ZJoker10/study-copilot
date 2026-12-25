@@ -111,6 +111,44 @@ def test_trace_schema_migrates_old_databases(tmp_path):
     db.init()
 
 
+def test_answers_schema_migrates_verification_json(tmp_path):
+    """Old answers tables gain verification_json without losing rows."""
+    import sqlite3
+
+    path = tmp_path / "legacy_answers.db"
+    raw = sqlite3.connect(path)
+    raw.execute(
+        "CREATE TABLE answers ("
+        "id INTEGER PRIMARY KEY, question_id INTEGER NOT NULL, "
+        "quiz_id INTEGER NOT NULL, run_id TEXT NOT NULL, "
+        "student_answer TEXT NOT NULL, awarded_points INTEGER NOT NULL DEFAULT 0, "
+        "max_points INTEGER NOT NULL DEFAULT 0, feedback TEXT, "
+        "rubric_results_json TEXT, missing_points_json TEXT, citations_json TEXT, "
+        "created_at TEXT NOT NULL)"
+    )
+    raw.execute(
+        "INSERT INTO answers (question_id, quiz_id, run_id, student_answer, created_at) "
+        "VALUES (1, 1, 'run_old', 'old answer', '2026-01-01T00:00:00Z')"
+    )
+    raw.commit()
+    raw.close()
+
+    db = Database(path=path)
+    db.init()
+    conn = db.connect()
+    try:
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(answers)").fetchall()}
+        assert "verification_json" in cols
+        row = conn.execute(
+            "SELECT student_answer, verification_json FROM answers"
+        ).fetchone()
+        assert row["student_answer"] == "old answer"
+        assert row["verification_json"] is None
+    finally:
+        conn.close()
+    db.init()
+
+
 # ---------------------------------------------------------------------------
 # FTS5 availability and fallback
 # ---------------------------------------------------------------------------

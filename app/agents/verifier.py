@@ -338,6 +338,53 @@ def verify_questions_batch(
     return rejected
 
 
+def grade_traceability(grade: GradeDraft, rubric: list[Any]) -> dict[str, Any]:
+    """Build a per-criterion rubric audit trail plus arithmetic summary."""
+    max_points = sum(int(r.points) for r in rubric) if rubric else 0
+    seen_indices: set[int] = set()
+    total = 0
+    criteria: list[dict[str, Any]] = []
+    for result in grade.rubric_results:
+        idx = result.criterion_index
+        valid_index = 0 <= idx < len(rubric)
+        duplicate = idx in seen_indices
+        criterion_name = str(rubric[idx].criterion) if valid_index else None
+        criterion_max = int(rubric[idx].points) if valid_index else None
+        in_range = bool(
+            valid_index
+            and not duplicate
+            and criterion_max is not None
+            and 0 <= result.points <= criterion_max
+        )
+        if valid_index:
+            seen_indices.add(idx)
+            if not duplicate and criterion_max is not None:
+                total += min(max(0, result.points), criterion_max)
+        criteria.append(
+            {
+                "criterion_index": idx,
+                "criterion": criterion_name,
+                "points": result.points,
+                "max_points": criterion_max,
+                "explanation": result.explanation,
+                "in_range": in_range,
+                "duplicate": duplicate,
+            }
+        )
+    return {
+        "criteria": criteria,
+        "awarded_points": grade.awarded_points,
+        "rubric_sum": total,
+        "rubric_max": max_points,
+        "arithmetic_matches": (
+            total == grade.awarded_points
+            and grade.awarded_points <= max_points
+            and bool(rubric)
+            and all(int(r.points) > 0 for r in rubric)
+        ),
+    }
+
+
 def verify_grade_detailed(
     db: Database,
     llm: BaseLLM,
@@ -353,11 +400,15 @@ def verify_grade_detailed(
     det_issues: list[str] = []
     _extend_unique(det_issues, validate_grade(grade, rubric))
     _extend_unique(det_issues, check_citations(db, grade.citations, course_id=course_id))
+    trace = grade_traceability(grade, rubric)
     report: dict[str, Any] = {
         "judge_called": False,
         "verdict": "rejected",
         "deterministic_ok": not det_issues,
         "issues": det_issues,
+        "judge_issues": [],
+        "rubric_checks": trace["criteria"],
+        "arithmetic": {k: v for k, v in trace.items() if k != "criteria"},
     }
     if det_issues:
         return False, det_issues, report
@@ -373,6 +424,7 @@ def verify_grade_detailed(
     if verdict == "supported":
         return True, [], report
     issues = list(judge_issues or ["Judge marked the grade unsupported."])
+    report["judge_issues"] = issues
     report["issues"] = issues
     return False, issues, report
 

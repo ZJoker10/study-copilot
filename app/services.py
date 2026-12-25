@@ -5,7 +5,7 @@ import json
 import re
 import secrets
 import time
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
@@ -225,7 +225,7 @@ class Service:
         self.llm = llm or create_provider(settings)
         self._runs: dict[str, deque[float]] = defaultdict(deque)
         self._uploads: dict[str, deque[float]] = defaultdict(deque)
-        self._demo_cache: dict[tuple, dict[str, Any]] = {}
+        self._demo_cache: OrderedDict[tuple, dict[str, Any]] = OrderedDict()
         self._executor: ThreadPoolExecutor | None = None
         self._ensure_demo_documents()
 
@@ -905,6 +905,7 @@ class Service:
             else None
         )
         if effective_key and effective_key in self._demo_cache:
+            self._demo_cache.move_to_end(effective_key)
             cached = dict(self._demo_cache[effective_key])
             cached["cached"] = True
             if async_mode:
@@ -940,8 +941,21 @@ class Service:
         if run_id is None:
             run_id = self._new_run(workspace_id, course_id, kind)
         run_t0 = time.monotonic()
+        deadline_s = max(0.0, float(self.settings.RUN_DEADLINE_S))
+        deadline_at = run_t0 + deadline_s
         seq = 0
         doc_labels = self._document_labels(course_id)
+
+        def deadline_error() -> AppError:
+            return AppError(
+                504,
+                "RUN_DEADLINE",
+                "This run exceeded its time limit. Please retry.",
+            )
+
+        def check_deadline() -> None:
+            if time.monotonic() > deadline_at:
+                raise deadline_error()
 
         def humanize(value: Any) -> Any:
             if isinstance(value, str):
@@ -960,6 +974,8 @@ class Service:
             *, kind: str | None = None, attempt: int = 1,
         ) -> int:
             nonlocal seq
+            if action not in ("run_started", "run_finished"):
+                check_deadline()
             seq += 1
             return self._trace(
                 run_id, seq, agent, from_agent, action, status, latency_ms,
@@ -969,6 +985,12 @@ class Service:
 
         def finish_event(event_id: int, status: str, latency_ms: float | None,
                          summary: str, details: dict | None = None) -> None:
+            if time.monotonic() > deadline_at:
+                self._update_trace(
+                    event_id, "failed", latency_ms, "run deadline exceeded",
+                    {"error_code": "RUN_DEADLINE", "deadline_s": deadline_s},
+                )
+                raise deadline_error()
             self._update_trace(
                 event_id, status, latency_ms, humanize(summary),
                 humanize(details) if details is not None else None,
@@ -993,7 +1015,8 @@ class Service:
         emit(
             "Orchestrator", None, "run_started", "ok", 0.0, f"{kind} run started",
             {"kind": kind, "course_id": course_id,
-             "mode": "async" if started_async else "sync"},
+             "mode": "async" if started_async else "sync",
+             "deadline_s": deadline_s},
             kind="run_started",
         )
         try:
@@ -1005,6 +1028,7 @@ class Service:
             if callable(reset_meta):
                 reset_meta()
             result = work(run_id, emit, finish_event)
+            check_deadline()
             meta = getattr(self.llm, "last_call_meta", None)
             if isinstance(meta, dict) and meta.get("model"):
                 model = str(meta["model"])
@@ -1025,6 +1049,10 @@ class Service:
             self._finish_run(run_id, "succeeded", result)
             if effective_key:
                 self._demo_cache[effective_key] = {k: v for k, v in result.items() if k != "run_id"}
+                self._demo_cache.move_to_end(effective_key)
+                max_entries = max(1, int(self.settings.DEMO_CACHE_MAX_ENTRIES))
+                while len(self._demo_cache) > max_entries:
+                    self._demo_cache.popitem(last=False)
             return result
         except AppError as e:
             finish_run_event("failed", error_code=e.code)
@@ -1674,6 +1702,9 @@ class Service:
                     ev, "ok" if ok else "rejected", (time.monotonic() - t) * 1000,
                     "; ".join(issues) if issues else "supported",
                     {"issues": issues,
+                     "judge_issues": detail.get("judge_issues", []),
+                     "rubric_checks": detail.get("rubric_checks", []),
+                     "arithmetic": detail.get("arithmetic", {}),
                      "judge_called": detail.get("judge_called", False),
                      "verdict": detail.get("verdict"), "attempt": attempt},
                 )
@@ -1700,6 +1731,9 @@ class Service:
                 "judge_called": bool(detail.get("judge_called")),
                 "verdict": detail.get("verdict"),
                 "issues": issues,
+                "judge_issues": detail.get("judge_issues", []),
+                "rubric_checks": detail.get("rubric_checks", []),
+                "arithmetic": detail.get("arithmetic", {}),
             }
             if not ok and self.settings.VERIFY_MAX_ATTEMPTS >= 2:
                 t_rep = time.monotonic()
@@ -1726,6 +1760,9 @@ class Service:
                     "judge_called": bool(detail.get("judge_called")),
                     "verdict": detail.get("verdict"),
                     "issues": issues,
+                    "judge_issues": detail.get("judge_issues", []),
+                    "rubric_checks": detail.get("rubric_checks", []),
+                    "arithmetic": detail.get("arithmetic", {}),
                 }
             if not ok:
                 emit(
@@ -1742,13 +1779,14 @@ class Service:
                 conn.execute("BEGIN IMMEDIATE")
                 conn.execute(
                     "INSERT INTO answers (question_id, quiz_id, run_id, student_answer, awarded_points, "
-                    "max_points, feedback, rubric_results_json, missing_points_json, citations_json, created_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "max_points, feedback, rubric_results_json, missing_points_json, citations_json, "
+                    "verification_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (question_id, row["quiz_id"], run_id, student_answer, grade_draft.awarded_points,
                      max_points, grade_draft.feedback,
                      json.dumps([r.model_dump() for r in grade_draft.rubric_results]),
                      json.dumps(grade_draft.missing_points),
-                     json.dumps([c.model_dump() for c in grade_draft.citations]), self.db.utcnow()),
+                     json.dumps([c.model_dump() for c in grade_draft.citations]),
+                     json.dumps(verification), self.db.utcnow()),
                 )
                 conn.execute(
                     "INSERT INTO mastery (course_id, topic, attempts, points_earned, points_possible, updated_at) "

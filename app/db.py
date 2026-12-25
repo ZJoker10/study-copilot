@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS answers (
     rubric_results_json TEXT,
     missing_points_json TEXT,
     citations_json TEXT,
+    verification_json TEXT,
     created_at TEXT NOT NULL,
     FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE,
     FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
@@ -259,6 +260,11 @@ class Database:
                     "ALTER TABLE trace_events ADD COLUMN event_version INTEGER NOT NULL DEFAULT 1"
                 )
             conn.execute("UPDATE trace_events SET kind = action WHERE kind IS NULL")
+            answer_cols = {
+                row["name"] for row in conn.execute("PRAGMA table_info(answers)").fetchall()
+            }
+            if "verification_json" not in answer_cols:
+                conn.execute("ALTER TABLE answers ADD COLUMN verification_json TEXT")
             try:
                 conn.execute(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts "

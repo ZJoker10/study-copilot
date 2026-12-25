@@ -61,7 +61,7 @@
 
 - [x] `arithmetic_mismatch_is_rejected` — saved=False issues=['awarded_points 5 != rubric sum 3.', 'awarded_points exceeds rubric maximum.']
 - [x] `arithmetic_reject_skips_judge_and_keeps_plan_and_answers_unchanged` — calls=['grade', 'grade_repair'] plan_unchanged=True
-- [x] `judge_reject_after_one_repair_withholds_grade` — saved=False verification={'attempts': 2, 'judge_called': True, 'verdict': 'unsupported', 'issues': ['Judge says unsupported.']}
+- [x] `judge_reject_after_one_repair_withholds_grade` — saved=False verification={'attempts': 2, 'judge_called': True, 'verdict': 'unsupported', 'issues': ['Judge says unsupported.'], 'judge_issues': ['Judge says unsupported.'], 'rubric_checks': [{'criterion_index': 0, 'criterion': 'States the key condition', 'points': 3, 'max_points': 3, 'explanation': 'Correct', 'in_range': True, 'duplicate': False}], 'arithmetic': {'awarded_points': 3, 'rubric_sum': 3, 'rubric_max': 3, 'arithmetic_matches': True}}
 - [x] `rejected_grade_does_not_mutate_mastery_plan_or_answers` — plan advanced once from the later verified grade only
 - [x] `verified_grade_is_saved_and_replans` — saved=True plan_version=2
 

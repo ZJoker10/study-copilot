@@ -87,6 +87,9 @@ class Settings:
     LLM_RETRY_BASE_S: float = field(default_factory=lambda: env_float("LLM_RETRY_BASE_S", 0.8))
     LLM_RETRY_CAP_S: float = field(default_factory=lambda: env_float("LLM_RETRY_CAP_S", 10.0))
     RUN_DEADLINE_S: float = field(default_factory=lambda: env_float("RUN_DEADLINE_S", 120.0))
+    DEMO_CACHE_MAX_ENTRIES: int = field(
+        default_factory=lambda: env_int("DEMO_CACHE_MAX_ENTRIES", 128)
+    )
     LLM_MAX_OUTPUT_TOKENS: int = field(
         default_factory=lambda: env_int("LLM_MAX_OUTPUT_TOKENS", 4096)
     )
@@ -113,6 +116,7 @@ class Settings:
     SEED_DIR: Path = field(default_factory=lambda: Path(env_str("SEED_DIR", str(BASE_DIR / "seed"))))
     COOKIE_SECURE: bool = field(default_factory=lambda: env_bool("COOKIE_SECURE", False))
     TRUST_PROXY: bool = field(default_factory=lambda: env_bool("TRUST_PROXY", True))
+    ALLOWED_ORIGINS: str = field(default_factory=lambda: env_str("ALLOWED_ORIGINS", ""))
     LOG_LEVEL: str = field(default_factory=lambda: env_str("LOG_LEVEL", "INFO"))
     DEMO_DAYS_UNTIL_EXAM: float = field(
         default_factory=lambda: env_float("DEMO_DAYS_UNTIL_EXAM", 10.0)

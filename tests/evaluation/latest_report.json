@@ -169,7 +169,7 @@
           "passed": true
         },
         {
-          "detail": "saved=False verification={'attempts': 2, 'judge_called': True, 'verdict': 'unsupported', 'issues': ['Judge says unsupported.']}",
+          "detail": "saved=False verification={'attempts': 2, 'judge_called': True, 'verdict': 'unsupported', 'issues': ['Judge says unsupported.'], 'judge_issues': ['Judge says unsupported.'], 'rubric_checks': [{'criterion_index': 0, 'criterion': 'States the key condition', 'points': 3, 'max_points': 3, 'explanation': 'Correct', 'in_range': True, 'duplicate': False}], 'arithmetic': {'awarded_points': 3, 'rubric_sum': 3, 'rubric_max': 3, 'arithmetic_matches': True}}",
           "name": "judge_reject_after_one_repair_withholds_grade",
           "passed": true
         },

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, File, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -17,10 +18,81 @@ app.state.service = service
 app.mount("/static", StaticFiles(directory=Path(__file__).resolve().parent / "static"), name="static")
 
 COOKIE_NAME = "study_copilot_ws"
+MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; "
+        "style-src 'self' https://fonts.googleapis.com; "
+        "font-src https://fonts.gstatic.com; img-src 'self' data:; "
+        "connect-src 'self'; object-src 'none'; base-uri 'self'; "
+        "form-action 'self'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
+DOCS_PATHS = {"/docs", "/redoc"}
+DOCS_CSP = (
+    "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+    "img-src 'self' data: https://fastapi.tiangolo.com; "
+    "font-src 'self' https://fonts.gstatic.com; connect-src 'self'; "
+    "frame-ancestors 'none'"
+)
 
 
 def get_service(request: Request) -> Service:
     return request.app.state.service
+
+
+def _current_settings(request: Request):
+    svc = getattr(request.app.state, "service", None)
+    return getattr(svc, "settings", settings)
+
+
+def _normalize_origin(value: str) -> str:
+    raw = value.strip().rstrip("/")
+    if not raw:
+        return ""
+    parsed = urlsplit(raw)
+    if not parsed.scheme or not parsed.netloc:
+        return raw.lower()
+    return f"{parsed.scheme.lower()}://{parsed.netloc.lower()}"
+
+
+def _origin_allowed(request: Request, current_settings) -> bool:
+    """Allow same-origin and configured origins; reject cross-site browser POSTs."""
+    origin = request.headers.get("origin")
+    if origin is None:
+        # Non-browser clients (curl, server-to-server) do not send Origin.
+        return True
+    normalized = _normalize_origin(origin)
+    if not normalized or normalized == "null":
+        return False
+    allowed_extra = {
+        _normalize_origin(item)
+        for item in current_settings.ALLOWED_ORIGINS.split(",")
+        if item.strip()
+    }
+    if normalized in allowed_extra:
+        return True
+    host = request.headers.get("host", "")
+    scheme = request.url.scheme
+    if current_settings.TRUST_PROXY:
+        forwarded_host = request.headers.get("x-forwarded-host", "")
+        if forwarded_host:
+            host = forwarded_host.split(",")[0].strip()
+        forwarded_proto = request.headers.get("x-forwarded-proto", "")
+        if forwarded_proto:
+            scheme = forwarded_proto.split(",")[0].strip()
+    expected = {
+        _normalize_origin(f"{scheme}://{host}"),
+        _normalize_origin(f"{request.url.scheme}://{request.url.netloc}"),
+    }
+    expected.discard("")
+    return normalized in expected
 
 
 def get_client_ip(request: Request) -> str:
@@ -57,6 +129,31 @@ def _cookie_secure(request: Request) -> bool:
     if forwarded and forwarded.split(",")[0].strip().lower() == "https":
         return True
     return request.url.scheme == "https"
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    current_settings = _current_settings(request)
+    if (
+        request.method.upper() in MUTATING_METHODS
+        and not _origin_allowed(request, current_settings)
+    ):
+        response = JSONResponse(
+            status_code=403,
+            content={
+                "error": {
+                    "code": "BAD_ORIGIN",
+                    "message": "Cross-origin request rejected.",
+                }
+            },
+        )
+    else:
+        response = await call_next(request)
+    for name, value in SECURITY_HEADERS.items():
+        if name == "Content-Security-Policy" and request.url.path in DOCS_PATHS:
+            value = DOCS_CSP
+        response.headers.setdefault(name, value)
+    return response
 
 
 @app.middleware("http")
