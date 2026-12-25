@@ -4,7 +4,7 @@ For a timed click-by-click rehearsal sheet with spoken lines and expected screen
 
 ## Setup
 
-1. Open https://study-copilot-xd5s.onrender.com/. The preloaded **CS 210: Algorithms & Data Structures** demo course is restored on startup with four original lecture PDFs and an exam date 10 days out. First load can take about a minute on Render's free tier.
+1. Open https://study-copilot-xd5s.onrender.com/. The app starts on an **empty screen** with two buttons: **Upload your PDF** and **Try the demo course**. First load can take about a minute on Render's free tier. Click **Try the demo course** to load the **CS 210: Algorithms & Data Structures** demo course with four original lecture PDFs and an exam date 10 days out. (Or click **Test the fact-checker**, which switches to the demo automatically.)
 2. Point out the three-pane source notebook: **Sources** on the left (course selector, PDFs, upload, create course, study-guide download), **Study chat** in the middle (verified course summary, three suggested questions, fixed question box at the bottom), and **Study tools** on the right (Study guide PDF, Quiz, Study plan, Test the fact-checker, How this was checked). On mobile these are three tabs.
 3. Note the calmer Y2K styling: soft 1px borders, pink only for primary actions, pixel font only in the app name.
 
@@ -15,10 +15,10 @@ For a timed click-by-click rehearsal sheet with spoken lines and expected screen
 
 ## 1. Grounded Ask (~40s)
 
-- Click the suggested question **"Why can't Dijkstra's algorithm handle negative edge weights?"** and submit **Ask my notes**.
+- Click a suggested question from real section headings — for example **"Explain Asymptotic Analysis in your own words."** — and submit **Ask my notes**.
 - Study chat shows the verified answer with numbered citations such as **[1] Lecture 4, p. 4** and a **VERIFIED** stamp.
 - Click a citation: the source dialog opens on that page with the verbatim quote highlighted.
-- In **How this was checked**, point to the live status line, then click **Show full timeline** to show the handoffs (`Orchestrator → Retrieval` search, `Retrieval` draft, `Retrieval → Verifier` check).
+- In **How this was checked** (first card in Study tools), point to the live status line, then click **Show full timeline** to show the handoffs (`Orchestrator → Retrieval` search, `Retrieval` draft, `Retrieval → Verifier` check).
 - If an answer cannot be confirmed twice, the card says **I couldn't confirm this from your notes** with **Pages to read** and **How to rephrase** — the unverified answer is never shown.
 
 ## 2. Quiz and grading (~65s)
@@ -38,16 +38,16 @@ For a timed click-by-click rehearsal sheet with spoken lines and expected screen
 ## 4. Test the fact-checker (~30s)
 
 - In **Study tools → SYSTEM_SCAN.EXE** (or the chat shortcut), say clearly that this uses a **deliberately false claim** paired with a real quoted sentence through the real pipeline (not a staged natural failure).
-- Click **Test the fact-checker**. The chat shortcut switches to Study tools immediately and shows live progress while the run executes.
+- Click **Test the fact-checker**. From an empty screen this automatically switches to the demo course first. The chat shortcut switches to Study tools immediately and shows live progress while the run executes.
 - Show the **REJECTED** stamp with the judge's issue (`unsupported`): deterministic quote checking passed, so the independent LLM judge caught the contradiction.
 - Open the citation to show the quote is real and highlighted; open **How this was checked → Show full timeline** to see `check_citation` and `integrity_probe`.
 
 ## 5. Your own PDFs and reset (~20s)
 
-- In **Sources**, create a course (title + optional exam date), or upload a text-based PDF while the demo is active: this starts a separate course and leaves the demo untouched.
-- The upload makes at most one LLM call for the checked course summary/topics; the summary is hidden if verification fails, and a deterministic extractive summary is used if the overview call is unavailable. Suggested questions are built from that course's topics with no extra LLM calls.
+- In **Sources**, create a course (title + optional exam date), or upload a text-based PDF while the demo is active: this starts a separate course and leaves the demo untouched. Uploading from the empty screen also starts a new user course.
+- The upload makes at most one LLM call for the checked course summary/topics; the summary is hidden if verification fails, and a deterministic extractive summary is used if the overview call is unavailable. Suggested questions are built from real section headings with no extra LLM calls.
 - Invalid uploads show a clear inline error such as "File does not start with %PDF magic bytes."
-- Switch courses with the selector. Click **Reset demo** to restore the preloaded demo course and clear cached demo results; your own courses stay in the selector.
+- Switch courses with the selector. Click **Reset workspace** to return to the empty start screen; your own uploads and courses are cleared, and the demo course is not restored until you explicitly click **Try the demo course** or **Test the fact-checker**.
 
 ## Quota and latency note
 
