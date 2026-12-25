@@ -8,11 +8,13 @@ from app.agents.verifier import (
     check_citations,
     validate_grade,
     verify_answer,
+    verify_answer_detailed,
     verify_grade,
     verify_probe,
     verify_questions_batch,
 )
 from app.contracts import (
+    AnswerClaim,
     Citation,
     GradeDraft,
     GroundedAnswer,
@@ -85,6 +87,101 @@ def test_verifier_rejects_bad_quote_without_llm_call(tmp_path):
     assert not good
     assert issues
     assert check_citations(db, [GOOD_CITATION]) == []
+
+
+def test_claim_level_verification_rejects_unmapped_claim_without_llm(tmp_path):
+    db = _seed_course(tmp_path)
+    llm = FakeLLMProvider()  # empty queue: deterministic rejection must not call the judge
+    answer = GroundedAnswer(
+        answerable=True,
+        answer="Non-negative weights; negative cycles are fine.",
+        citations=[GOOD_CITATION],
+        claims=[
+            AnswerClaim(claim="All edge weights are non-negative.", citation_indexes=[0]),
+            AnswerClaim(claim="Negative cycles are fine.", citation_indexes=[3]),
+        ],
+    )
+    ok, issues, report = verify_answer_detailed(
+        db, llm, answer, "source", course_id=1
+    )
+    assert not ok
+    assert any("out of range" in issue for issue in issues)
+    assert report["judge_called"] is False
+    assert [c["ok"] for c in report["claims"]] == [True, False]
+    assert report["claims"][0]["citation_indexes"] == [0]
+    assert report["citation_checks"][0] == {
+        "index": 0, "page": 4, "ok": True, "issues": []
+    }
+
+    empty_claim = GroundedAnswer(
+        answerable=True,
+        answer="All edge weights are non-negative.",
+        citations=[GOOD_CITATION],
+        claims=[AnswerClaim(claim="All edge weights are non-negative.", citation_indexes=[])],
+    )
+    ok, issues = verify_answer(db, llm, empty_claim, "source", course_id=1)
+    assert not ok
+    assert any("no supporting citation" in issue for issue in issues)
+    assert len(llm._calls) == 0
+
+
+def test_claim_level_verification_accepts_mapped_claims(tmp_path):
+    db = _seed_course(tmp_path)
+    llm = FakeLLMProvider(generation_items=[JudgeVerdict(verdict="supported", issues=[])])
+    answer = GroundedAnswer(
+        answerable=True,
+        answer="Non-negative weights.",
+        citations=[GOOD_CITATION],
+        claims=[AnswerClaim(claim="All edge weights are non-negative.", citation_indexes=[0])],
+    )
+    ok, issues, report = verify_answer_detailed(
+        db, llm, answer, "source", course_id=1
+    )
+    assert ok and issues == []
+    assert report["judge_called"] is True
+    assert report["claims"][0]["ok"] is True
+    assert len(llm._calls) == 1
+
+
+def test_course_scoped_citations_reject_foreign_documents(tmp_path):
+    db = _seed_course(tmp_path)
+    conn = db.connect()
+    conn.execute(
+        "INSERT INTO courses (id, workspace_id, title, created_at) VALUES (2, 1, 'CS 310', ?)",
+        (db.utcnow(),),
+    )
+    conn.execute(
+        "INSERT INTO documents (id, title, filename, storage_path, created_at) "
+        "VALUES ('doc_other', 'Other', 'o.pdf', 'o.pdf', ?)",
+        (db.utcnow(),),
+    )
+    conn.execute(
+        "INSERT INTO pages (document_id, page_number, text) VALUES ('doc_other', 4, ?)",
+        ("Dijkstra's algorithm requires all edge weights to be non-negative.",),
+    )
+    conn.execute(
+        "INSERT INTO course_documents (course_id, document_id) VALUES (2, 'doc_other')"
+    )
+    conn.commit()
+    conn.close()
+
+    foreign = Citation(
+        doc_id="doc_other",
+        page=4,
+        quote="Dijkstra's algorithm requires all edge weights to be non-negative.",
+    )
+    assert check_citations(db, [GOOD_CITATION], course_id=1) == []
+    issues = check_citations(db, [foreign], course_id=1)
+    assert issues and "not part of this course" in issues[0]
+    assert "doc_other" not in " ".join(issues)
+    assert check_citations(db, [foreign], course_id=2) == []
+
+    llm = FakeLLMProvider()  # cross-course rejection is deterministic, no judge call
+    answer = GroundedAnswer(answerable=True, answer="Non-negative weights.", citations=[foreign])
+    ok, issues = verify_answer(db, llm, answer, "source", course_id=1)
+    assert not ok
+    assert "doc_other" not in " ".join(issues)
+    assert len(llm._calls) == 0
 
 
 def test_verifier_repair_then_accept(tmp_path):
@@ -201,6 +298,59 @@ def test_planner_schedule_and_diff(tmp_path):
     diff = plan_diff(first, second)
     assert isinstance(diff["changes"], list)
     assert diff["reason_text"]
+
+
+def test_planner_daily_budget_is_exact_for_topic_counts(tmp_path):
+    from app.db import Database
+
+    db = Database(path=tmp_path / "planner_budget.db")
+    conn = db.connect()
+    conn.execute(
+        "INSERT INTO workspaces (id, created_at, last_seen_at) VALUES (1, ?, ?)",
+        (db.utcnow(), db.utcnow()),
+    )
+    today = date(2026, 12, 24)
+    exam = (today + __import__("datetime").timedelta(days=9)).isoformat()
+    for n in (1, 2, 5, 10):
+        conn.execute(
+            "INSERT INTO courses (id, workspace_id, title, exam_date, created_at) "
+            "VALUES (?, 1, ?, ?, ?)",
+            (n, f"Course {n}", exam, db.utcnow()),
+        )
+        for pos in range(n):
+            conn.execute(
+                "INSERT INTO topics (id, course_id, name, position) VALUES (?, ?, ?, ?)",
+                (n * 100 + pos, n, f"Topic {n}-{pos}", pos),
+            )
+    conn.commit()
+    conn.close()
+
+    for n in (1, 2, 5, 10):
+        plan = build_schedule(db, n, exam, today=today)
+        assert plan["days"] == 10
+        assert plan["daily_minutes"] == 60
+        assert "60 min/day" in plan["summary"]
+        for day in plan["schedule"]:
+            assert sum(item["minutes"] for item in day["items"]) == 60
+            assert len(day["items"]) == n
+            assert all(item["minutes"] >= 5 for item in day["items"])
+        assert plan == build_schedule(db, n, exam, today=today)
+
+    # Exam-date clamp still applies with the day-level budget.
+    clamped_today = build_schedule(db, 1, today.isoformat(), today=today)
+    clamped_far = build_schedule(
+        db,
+        1,
+        (today + __import__("datetime").timedelta(days=60)).isoformat(),
+        today=today,
+    )
+    assert clamped_today["days"] == 1
+    assert clamped_far["days"] == 14
+    for plan in (clamped_today, clamped_far):
+        assert all(
+            sum(item["minutes"] for item in day["items"]) == 60
+            for day in plan["schedule"]
+        )
 
 
 def test_validate_grade_rejects_invalid_rubric_totals(tmp_path):

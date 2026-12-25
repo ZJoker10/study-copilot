@@ -545,6 +545,7 @@ function renderTrace(run) {
     const meta = el("div", undefined, "trace-meta");
     meta.appendChild(el("span", e.status, `status-pill status-${e.status}`));
     if (repair) meta.appendChild(el("span", "REPAIR", "repair-badge"));
+    if (Number(e.attempt) > 1) meta.appendChild(el("span", `ATTEMPT ${e.attempt}`, "repair-badge"));
     if (e.latency_ms !== null && e.latency_ms !== undefined) meta.appendChild(el("span", `${Math.round(e.latency_ms)} ms`, "muted"));
     body.appendChild(meta);
     if (e.summary) body.appendChild(el("div", e.summary, "trace-summary"));

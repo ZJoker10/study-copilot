@@ -72,6 +72,45 @@ def test_schema_tables_exist():
         conn.close()
 
 
+def test_trace_schema_migrates_old_databases(tmp_path):
+    """Old trace_events tables gain kind/attempt/event_version and backfill kind."""
+    import sqlite3
+
+    path = tmp_path / "legacy.db"
+    raw = sqlite3.connect(path)
+    raw.execute(
+        "CREATE TABLE trace_events ("
+        "id INTEGER PRIMARY KEY, run_id TEXT NOT NULL, seq INTEGER NOT NULL, "
+        "agent TEXT NOT NULL, from_agent TEXT, action TEXT NOT NULL, "
+        "status TEXT NOT NULL, latency_ms REAL, summary TEXT, details_json TEXT, "
+        "created_at TEXT NOT NULL)"
+    )
+    raw.execute(
+        "INSERT INTO trace_events (run_id, seq, agent, action, status, created_at) "
+        "VALUES ('run_old', 1, 'Verifier', 'verify_answer', 'ok', '2026-01-01T00:00:00Z')"
+    )
+    raw.commit()
+    raw.close()
+
+    db = Database(path=path)
+    db.init()
+    conn = db.connect()
+    try:
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(trace_events)").fetchall()}
+        assert {"kind", "attempt", "event_version"} <= cols
+        row = conn.execute(
+            "SELECT action, kind, attempt, event_version FROM trace_events"
+        ).fetchone()
+        assert row["action"] == "verify_answer"
+        assert row["kind"] == "verify_answer"
+        assert row["attempt"] == 1
+        assert row["event_version"] == 1
+    finally:
+        conn.close()
+    # Idempotent re-init keeps the backfilled data intact.
+    db.init()
+
+
 # ---------------------------------------------------------------------------
 # FTS5 availability and fallback
 # ---------------------------------------------------------------------------

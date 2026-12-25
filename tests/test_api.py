@@ -674,6 +674,17 @@ def test_hidden_pdf_instructions_are_wrapped_and_cannot_bypass_verifier(tmp_path
     assert "full marks" not in json.dumps(body)
     verify_calls_after = sum(1 for c in llm._calls if c["purpose"] == "verify")
     assert verify_calls_after == verify_calls_before
+    withheld_events = client.get(f"/api/runs/{body['run_id']}").json()["events"]
+    assert [e["kind"] for e in withheld_events] == [
+        "run_started", "retrieval", "draft", "verify", "repair", "verify",
+        "withheld", "model", "run_finished",
+    ]
+    verify_events = [e for e in withheld_events if e["action"] == "verify_answer"]
+    assert [e["attempt"] for e in verify_events] == [1, 2]
+    assert verify_events[0]["details"]["claims"]
+    assert verify_events[0]["details"]["citation_checks"][0]["ok"] is False
+    assert all(e["event_version"] == 1 for e in withheld_events)
+    assert "doc_" not in json.dumps(withheld_events)
 
 
 def test_upload_clears_demo_cache_and_hides_unverified_summary(tmp_path):
@@ -813,10 +824,15 @@ def test_async_workflows_stream_trace_and_reuse_demo_cache(tmp_path):
     assert run["status"] == "succeeded", run
     assert run["result"]["answer"] == "Non-negative weights."
     assert [e["agent"] for e in run["events"]] == [
-        "Retrieval", "Retrieval", "Verifier", "Orchestrator"
+        "Orchestrator", "Retrieval", "Retrieval", "Verifier", "Orchestrator", "Orchestrator"
     ]
-    assert run["events"][-1]["action"] == "model_used"
-    assert run["events"][-1]["summary"] == "Model: fake"
+    assert [e["kind"] for e in run["events"]] == [
+        "run_started", "retrieval", "draft", "verify", "model", "run_finished"
+    ]
+    assert all(e["event_version"] == 1 and e["attempt"] == 1 for e in run["events"])
+    assert run["events"][-1]["action"] == "run_finished"
+    model_event = next(e for e in run["events"] if e["action"] == "model_used")
+    assert model_event["summary"] == "Model: fake"
     assert all(e["status"] in {"ok", "supported", "rejected"} for e in run["events"])
 
     cached = client.post("/api/ask?async=1", json={"question": "What weights does Dijkstra need?"})
@@ -846,9 +862,14 @@ def test_async_workflows_stream_trace_and_reuse_demo_cache(tmp_path):
     assert probe_run["status"] == "succeeded", probe_run
     assert probe_run["result"]["verdict"] == "unsupported"
     assert [(e["action"], e["status"]) for e in probe_run["events"]] == [
+        ("run_started", "ok"),
         ("check_citation", "ok"),
         ("integrity_probe", "rejected"),
         ("model_used", "ok"),
+        ("run_finished", "ok"),
+    ]
+    assert [e["kind"] for e in probe_run["events"]] == [
+        "run_started", "verify", "verify", "model", "run_finished"
     ]
     calls_after_probe = len(llm._calls)
 

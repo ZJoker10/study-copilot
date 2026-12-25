@@ -192,6 +192,9 @@ CREATE TABLE IF NOT EXISTS trace_events (
     agent TEXT NOT NULL,
     from_agent TEXT,
     action TEXT NOT NULL,
+    kind TEXT,
+    attempt INTEGER NOT NULL DEFAULT 1,
+    event_version INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL,
     latency_ms REAL,
     summary TEXT,
@@ -241,6 +244,21 @@ class Database:
             }
             if "active_course_id" not in workspace_cols:
                 conn.execute("ALTER TABLE workspaces ADD COLUMN active_course_id INTEGER")
+            # Additive trace schema migration: structured kind, attempt, and event version.
+            trace_cols = {
+                row["name"] for row in conn.execute("PRAGMA table_info(trace_events)").fetchall()
+            }
+            if "kind" not in trace_cols:
+                conn.execute("ALTER TABLE trace_events ADD COLUMN kind TEXT")
+            if "attempt" not in trace_cols:
+                conn.execute(
+                    "ALTER TABLE trace_events ADD COLUMN attempt INTEGER NOT NULL DEFAULT 1"
+                )
+            if "event_version" not in trace_cols:
+                conn.execute(
+                    "ALTER TABLE trace_events ADD COLUMN event_version INTEGER NOT NULL DEFAULT 1"
+                )
+            conn.execute("UPDATE trace_events SET kind = action WHERE kind IS NULL")
             try:
                 conn.execute(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts "

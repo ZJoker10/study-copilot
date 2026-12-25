@@ -17,9 +17,21 @@ def _days_until(exam_date: str | None, today: date) -> int:
     return max(1, min(14, (target - today).days + 1))
 
 
-def _allocated_minutes(topics: list[dict[str, Any]], days: int) -> dict[int, int]:
-    """Largest-remainder allocation of daily study minutes, weighted by weakness."""
-    daily_total = 60
+DAILY_STUDY_MINUTES = 60
+MIN_TOPIC_MINUTES = 5
+
+
+def _daily_minutes(topics: list[dict[str, Any]]) -> dict[int, int]:
+    """Largest-remainder allocation of one day's minutes, weighted by weakness.
+
+    Every day sums to DAILY_STUDY_MINUTES. Topics get at least MIN_TOPIC_MINUTES
+    when there are few enough topics to fit the budget, and leftover minutes are
+    handed out in 1-minute units using largest remainders (ties by weight, then
+    topic order) so the allocation stays deterministic and fine-grained enough
+    for quiz evidence to shift minutes between topics.
+    """
+    if not topics:
+        return {}
     weights = []
     for t in topics:
         attempts = int(t["attempts"])
@@ -30,15 +42,21 @@ def _allocated_minutes(topics: list[dict[str, Any]], days: int) -> dict[int, int
         if attempts == 0:
             weakness += 0.25
         weights.append(max(0.5, weakness))
+    n = len(topics)
+    base = MIN_TOPIC_MINUTES if n * MIN_TOPIC_MINUTES <= DAILY_STUDY_MINUTES else 0
+    remaining_budget = DAILY_STUDY_MINUTES - base * n
     total_weight = sum(weights) or 1.0
-    budget = daily_total * days
-    exact = [budget * w / total_weight for w in weights]
+    exact = [remaining_budget * w / total_weight for w in weights]
     floors = [int(v) for v in exact]
-    remaining = budget - sum(floors)
-    order = sorted(range(len(weights)), key=lambda i: exact[i] - floors[i], reverse=True)
-    for i in order[:remaining]:
+    leftover = remaining_budget - sum(floors)
+    order = sorted(
+        range(n),
+        key=lambda i: (exact[i] - floors[i], weights[i], -i),
+        reverse=True,
+    )
+    for i in order[:leftover]:
         floors[i] += 1
-    return {int(t["id"]): floors[i] for i, t in enumerate(topics)}
+    return {int(t["id"]): base + floors[i] for i, t in enumerate(topics)}
 
 
 def build_schedule(
@@ -62,7 +80,7 @@ def build_schedule(
     finally:
         conn.close()
     topics = [dict(r) for r in rows]
-    minutes = _allocated_minutes(topics, days)
+    per_day_minutes = _daily_minutes(topics)
     # Weakest topics first (lowest mastery), then by position
     ordered = sorted(
         topics,
@@ -75,8 +93,9 @@ def build_schedule(
     for day_idx in range(days):
         day_items = []
         for topic in ordered:
-            per_day = max(5, round(minutes[topic["id"]] / days / 5) * 5)
-            day_items.append({"topic": topic["name"], "minutes": per_day})
+            minutes = per_day_minutes[topic["id"]]
+            if minutes > 0:
+                day_items.append({"topic": topic["name"], "minutes": minutes})
         schedule.append(
             {
                 "day": day_idx + 1,
@@ -85,11 +104,18 @@ def build_schedule(
             }
         )
     weak = [t["name"] for t in ordered if t["points_possible"] > 0 and t["points_earned"] / t["points_possible"] < 0.7]
+    daily_total = sum(per_day_minutes.values())
     summary = (
-        f"{days}-day plan; "
+        f"{days}-day plan, {daily_total} min/day; "
         + (f"extra time on: {', '.join(weak)}." if weak else "balanced across all topics.")
     )
-    return {"days": days, "exam_date": exam_date, "schedule": schedule, "summary": summary}
+    return {
+        "days": days,
+        "exam_date": exam_date,
+        "daily_minutes": daily_total,
+        "schedule": schedule,
+        "summary": summary,
+    }
 
 
 def plan_diff(
@@ -190,6 +216,7 @@ def replan(
             "version": version,
             "plan_version_id": new_version_id,
             "exam_date": effective_exam,
+            "daily_minutes": current["daily_minutes"],
             "schedule": current["schedule"],
             "summary": current["summary"],
             "changes": diff["changes"],

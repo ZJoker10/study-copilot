@@ -16,10 +16,18 @@ class Citation(BaseModel):
 
 # --- GroundedAnswer ---
 
+class AnswerClaim(BaseModel):
+    """One answer claim mapped to the citations that support it."""
+
+    claim: str
+    citation_indexes: List[int]
+
+
 class GroundedAnswer(BaseModel):
     answerable: bool
     answer: str
     citations: List[Citation]
+    claims: List[AnswerClaim] = Field(default_factory=list)
 
 
 # --- RubricCriterion ---

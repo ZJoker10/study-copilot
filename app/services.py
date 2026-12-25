@@ -49,6 +49,28 @@ _TOPIC_EXAMPLE_TEMPLATES = (
     "What are the most important details in {topic}?",
 )
 
+# Stable structured event kinds for the trace timeline. Unknown actions fall back
+# to the action string so older/custom events still have a machine-readable kind.
+_ACTION_KINDS = {
+    "run_started": "run_started",
+    "run_finished": "run_finished",
+    "fts5_search": "retrieval",
+    "draft_answer": "draft",
+    "verify_answer": "verify",
+    "repair_answer": "repair",
+    "draft_questions": "draft",
+    "verify_questions": "verify",
+    "repair_question": "repair",
+    "grade_answer": "grade",
+    "verify_grade": "verify",
+    "repair_grade": "repair",
+    "replan": "replan",
+    "model_used": "model",
+    "check_citation": "verify",
+    "integrity_probe": "verify",
+    "withhold_answer": "withheld",
+}
+
 
 def example_questions_from_topics(topics: list[str]) -> list[str]:
     """Build deterministic example questions from course topics without an LLM call."""
@@ -627,6 +649,13 @@ class Service:
                 plan_data["version"] = int(plan_data["version"])
                 plan_data["schedule"] = json.loads(plan_data.pop("schedule_json") or "[]")
                 plan_data["changes"] = json.loads(plan_data.pop("changes_json") or "[]")
+                plan_data["daily_minutes"] = sum(
+                    int(item.get("minutes", 0))
+                    for item in (
+                        plan_data["schedule"][0].get("items", [])
+                        if plan_data["schedule"] else []
+                    )
+                )
             mastery_rows = conn.execute(
                 "SELECT m.topic, t.name, m.attempts, m.points_earned, m.points_possible "
                 "FROM mastery m JOIN topics t ON t.id = m.topic "
@@ -704,13 +733,17 @@ class Service:
         self, run_id: str, seq: int, agent: str, from_agent: str | None,
         action: str, status: str, latency_ms: float | None,
         summary: str, details: dict[str, Any] | None = None,
+        *, kind: str | None = None, attempt: int = 1, event_version: int = 1,
     ) -> int:
         conn = self.db.connect()
         try:
             cur = conn.execute(
-                "INSERT INTO trace_events (run_id, seq, agent, from_agent, action, status, "
-                "latency_ms, summary, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (run_id, seq, agent, from_agent, action, status, latency_ms, summary,
+                "INSERT INTO trace_events (run_id, seq, agent, from_agent, action, kind, attempt, "
+                "event_version, status, latency_ms, summary, details_json, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (run_id, seq, agent, from_agent, action,
+                 kind or _ACTION_KINDS.get(action, action), int(attempt), int(event_version),
+                 status, latency_ms, summary,
                  json.dumps(details) if details is not None else None, self.db.utcnow()),
             )
             conn.commit()
@@ -903,8 +936,10 @@ class Service:
         work: Callable[[str, Callable], dict[str, Any]],
         effective_key: tuple | None,
     ) -> dict[str, Any]:
+        started_async = run_id is not None
         if run_id is None:
             run_id = self._new_run(workspace_id, course_id, kind)
+        run_t0 = time.monotonic()
         seq = 0
         doc_labels = self._document_labels(course_id)
 
@@ -919,13 +954,17 @@ class Service:
                 return [humanize(item) for item in value]
             return value
 
-        def emit(agent: str, from_agent: str | None, action: str, status: str,
-                 latency_ms: float | None, summary: str, details: dict | None = None) -> int:
+        def emit(
+            agent: str, from_agent: str | None, action: str, status: str,
+            latency_ms: float | None, summary: str, details: dict | None = None,
+            *, kind: str | None = None, attempt: int = 1,
+        ) -> int:
             nonlocal seq
             seq += 1
             return self._trace(
                 run_id, seq, agent, from_agent, action, status, latency_ms,
                 humanize(summary), humanize(details) if details is not None else None,
+                kind=kind or _ACTION_KINDS.get(action, action), attempt=attempt,
             )
 
         def finish_event(event_id: int, status: str, latency_ms: float | None,
@@ -935,6 +974,28 @@ class Service:
                 humanize(details) if details is not None else None,
             )
 
+        def finish_run_event(status: str, error_code: str | None = None) -> None:
+            elapsed = (time.monotonic() - run_t0) * 1000.0
+            details: dict[str, Any] = {
+                "status": status,
+                "duration_ms": round(elapsed, 3),
+                "event_count": seq + 1,
+            }
+            if error_code:
+                details["error_code"] = error_code
+            emit(
+                "Orchestrator", None, "run_finished",
+                "ok" if status == "succeeded" else "failed", elapsed,
+                "run finished" if status == "succeeded" else "run failed",
+                details, kind="run_finished",
+            )
+
+        emit(
+            "Orchestrator", None, "run_started", "ok", 0.0, f"{kind} run started",
+            {"kind": kind, "course_id": course_id,
+             "mode": "async" if started_async else "sync"},
+            kind="run_started",
+        )
         try:
             if not self.settings.llm_configured and kind in ("ask", "quiz", "grade", "probe"):
                 raise _friendly_llm_error(
@@ -953,25 +1014,29 @@ class Service:
                     summary = f"Model: {fallback} (fallback from {meta['primary_model']})"
                 else:
                     summary = f"Model: {model}"
-                emit("Orchestrator", None, "model_used", "ok", 0.0, summary, meta)
+                emit("Orchestrator", None, "model_used", "ok", 0.0, summary, meta, kind="model")
                 if isinstance(result, dict):
                     result["model"] = meta
             if isinstance(result, dict) and isinstance(result.get("issues"), list):
                 result["issues"] = humanize(result["issues"])
             result["run_id"] = run_id
             result["cached"] = False
+            finish_run_event("succeeded")
             self._finish_run(run_id, "succeeded", result)
             if effective_key:
                 self._demo_cache[effective_key] = {k: v for k, v in result.items() if k != "run_id"}
             return result
         except AppError as e:
+            finish_run_event("failed", error_code=e.code)
             self._finish_run(run_id, "failed", error_code=e.code, error_message=e.message)
             raise
         except LLMError as e:
             friendly = _friendly_llm_error(e)
+            finish_run_event("failed", error_code=friendly.code)
             self._finish_run(run_id, "failed", error_code=friendly.code, error_message=friendly.message)
             raise friendly
         except Exception as e:
+            finish_run_event("failed", error_code="INTERNAL")
             self._finish_run(run_id, "failed", error_code="INTERNAL", error_message=str(e))
             raise AppError(500, "INTERNAL", "An internal error occurred.") from e
 
@@ -1096,7 +1161,7 @@ class Service:
             return
         text = str(summary.get("text", ""))
         citations = [Citation(**c) for c in summary.get("citations", [])]
-        ok, _ = verifier.verify_summary(self.db, text, citations)
+        ok, _ = verifier.verify_summary(self.db, text, citations, course_id=course_id)
         self._store_course_summary(course_id, text, citations, ok)
 
     def _get_course_summary(self, course_id: int) -> dict[str, Any] | None:
@@ -1245,98 +1310,134 @@ class Service:
         cache_key = ("ask", course_id, retrieval.normalize_text(question))
 
         def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
+            def withhold(
+                reason: str, issues: list[str], pages_to_read: list[dict[str, Any]],
+                verification: dict[str, Any] | None = None,
+            ) -> dict[str, Any]:
+                payload: dict[str, Any] = {
+                    "answerable": False,
+                    "answer": None,
+                    "withheld": True,
+                    "reason": reason,
+                    "issues": issues,
+                    "pages_to_read": pages_to_read,
+                }
+                if verification is not None:
+                    payload["verification"] = verification
+                emit(
+                    "Verifier", "Orchestrator", "withhold_answer", "rejected", 0.0,
+                    f"withheld: {reason}", {"reason": reason, "issues": issues},
+                    kind="withheld",
+                )
+                return payload
+
             t0 = time.monotonic()
             chunks, context = self._evidence(course_id, question)
             emit("Retrieval", "Orchestrator", "fts5_search", "ok",
                  (time.monotonic() - t0) * 1000, f"{len(chunks)} chunks",
-                 {"sources": [c["doc_id"] for c in chunks]})
+                 {"sources": [c["doc_id"] for c in chunks], "chunk_count": len(chunks),
+                  "pages": [[c["doc_id"], c["page_number"]] for c in chunks]},
+                 kind="retrieval")
             if not context:
-                return {
-                    "answerable": False,
-                    "answer": None,
-                    "withheld": True,
-                    "reason": "no_matching_notes",
-                    "issues": [],
-                    "pages_to_read": [],
-                }
+                return withhold("no_matching_notes", [], [])
             pages_to_read = self._pages_to_read(chunks)
             t1 = time.monotonic()
             event = emit("Retrieval", "Retrieval", "draft_answer", "running", None,
-                         "writing a source-grounded answer")
+                         "writing a source-grounded answer", {"attempt": 1},
+                         kind="draft", attempt=1)
             try:
                 answer = retrieval.draft_answer(self.llm, question, context)
             except Exception:
                 finish(event, "failed", (time.monotonic() - t1) * 1000,
                        "answer generation failed")
                 raise
-            finish(event, "ok", (time.monotonic() - t1) * 1000, "answer generated")
-            t2 = time.monotonic()
-            event = emit("Verifier", "Retrieval", "verify_answer", "running", None,
-                         "checking quotes and claim")
-            try:
-                ok, issues = verifier.verify_answer(self.db, self.llm, answer, context)
-            except Exception:
-                finish(event, "failed", (time.monotonic() - t2) * 1000,
-                       "verification failed to run")
-                raise
-            finish(event, "ok" if ok else "rejected", (time.monotonic() - t2) * 1000,
-                   "; ".join(issues) if issues else "supported", {"issues": issues})
+            if not answer.answerable:
+                finish(event, "ok", (time.monotonic() - t1) * 1000,
+                       "model marked the question not answerable from your notes",
+                       {"answerable": False})
+                return withhold("not_answerable", [], pages_to_read)
+            finish(event, "ok", (time.monotonic() - t1) * 1000, "answer generated",
+                   {"answerable": True, "citation_count": len(answer.citations),
+                    "claim_count": len(answer.claims) or 1})
+
+            def verify(answer_obj: GroundedAnswer, attempt: int):
+                t = time.monotonic()
+                ev = emit(
+                    "Verifier", "Retrieval", "verify_answer", "running", None,
+                    "checking quotes and claim" if attempt == 1
+                    else "re-checking the repaired answer",
+                    {"attempt": attempt}, kind="verify", attempt=attempt,
+                )
+                try:
+                    ok, issues, detail = verifier.verify_answer_detailed(
+                        self.db, self.llm, answer_obj, context, course_id=course_id
+                    )
+                except Exception:
+                    finish(ev, "failed", (time.monotonic() - t) * 1000,
+                           "verification failed to run")
+                    raise
+                finish(
+                    ev, "ok" if ok else "rejected", (time.monotonic() - t) * 1000,
+                    "; ".join(issues) if issues else "supported",
+                    {
+                        "issues": issues,
+                        "claims": detail.get("claims", []),
+                        "citation_checks": detail.get("citation_checks", []),
+                        "judge_called": detail.get("judge_called", False),
+                        "verdict": detail.get("verdict"),
+                        "attempt": attempt,
+                    },
+                )
+                return ok, issues, detail
+
+            ok, issues, detail = verify(answer, 1)
+            attempts = 1
+            verification = {
+                "attempts": attempts,
+                "judge_called": bool(detail.get("judge_called")),
+                "claims": detail.get("claims", []),
+                "citation_checks": detail.get("citation_checks", []),
+                "verdict": detail.get("verdict"),
+            }
             if not ok and self.settings.VERIFY_MAX_ATTEMPTS >= 2:
                 t3 = time.monotonic()
                 event = emit("Retrieval", "Verifier", "repair_answer", "running", None,
-                             "repairing the answer from your sources")
+                             "repairing the answer from your sources",
+                             {"issues": issues, "attempt": 1},
+                             kind="repair", attempt=1)
                 try:
                     repaired = retrieval.repair_answer(self.llm, question, issues, context)
                 except Exception:
                     finish(event, "failed", (time.monotonic() - t3) * 1000,
                            "repair failed")
                     raise
-                finish(event, "ok", (time.monotonic() - t3) * 1000, "repair attempted")
-                t4 = time.monotonic()
-                event = emit("Verifier", "Retrieval", "verify_answer", "running", None,
-                             "re-checking the repaired answer")
-                try:
-                    ok2, issues2 = verifier.verify_answer(self.db, self.llm, repaired, context)
-                except Exception:
-                    finish(event, "failed", (time.monotonic() - t4) * 1000,
-                           "verification failed to run")
-                    raise
-                finish(event, "ok" if ok2 else "rejected", (time.monotonic() - t4) * 1000,
-                       "; ".join(issues2) if issues2 else "supported", {"issues": issues2})
-                if ok2:
-                    answer = repaired
-                else:
-                    return {
-                        "answerable": False,
-                        "answer": None,
-                        "withheld": True,
-                        "reason": "verification_failed",
-                        "issues": issues2,
-                        "pages_to_read": pages_to_read,
-                    }
-            elif not ok:
-                return {
-                    "answerable": False,
-                    "answer": None,
-                    "withheld": True,
-                    "reason": "verification_failed",
-                    "issues": issues,
-                    "pages_to_read": pages_to_read,
+                finish(
+                    event, "ok", (time.monotonic() - t3) * 1000, "repair attempted",
+                    {"answerable": bool(repaired.answerable),
+                     "citation_count": len(repaired.citations),
+                     "claim_count": len(repaired.claims) or 1},
+                )
+                if not repaired.answerable:
+                    return withhold("not_answerable", [], pages_to_read, verification)
+                answer = repaired
+                ok, issues, detail = verify(answer, 2)
+                attempts = 2
+                verification = {
+                    "attempts": attempts,
+                    "judge_called": bool(detail.get("judge_called")),
+                    "claims": detail.get("claims", []),
+                    "citation_checks": detail.get("citation_checks", []),
+                    "verdict": detail.get("verdict"),
                 }
-            if not answer.answerable:
-                return {
-                    "answerable": False,
-                    "answer": None,
-                    "withheld": True,
-                    "reason": "not_answerable",
-                    "issues": [],
-                    "pages_to_read": pages_to_read,
-                }
+            if not ok:
+                return withhold("verification_failed", issues, pages_to_read, verification)
             return {
                 "answerable": True,
                 "answer": answer.answer,
                 "withheld": False,
                 "citations": [c.model_dump() for c in answer.citations],
+                "claims": [claim.model_dump() for claim in answer.claims],
+                "verification": verification,
             }
 
         return self._execute(
@@ -1372,18 +1473,27 @@ class Service:
             if not topics:
                 raise AppError(400, "NO_TOPICS", "No topics could be derived from this course's PDFs.")
             query_topics = weak_topics if focus_weak and weak_topics else topics
+            t0 = time.monotonic()
             chunks, context = self._evidence(
                 course_id, " ".join(query_topics) + " " + " ".join(topics)
             )
             if not chunks:
                 chunks, context = self._course_context(course_id)
-            emit("Retrieval", "Orchestrator", "fts5_search", "ok", 0.0, f"{len(chunks)} chunks")
+            emit(
+                "Retrieval", "Orchestrator", "fts5_search", "ok",
+                (time.monotonic() - t0) * 1000, f"{len(chunks)} chunks",
+                {"sources": [c["doc_id"] for c in chunks], "chunk_count": len(chunks),
+                 "pages": [[c["doc_id"], c["page_number"]] for c in chunks]},
+                kind="retrieval",
+            )
             if not context:
                 raise AppError(400, "NO_EVIDENCE", "Upload a PDF or restore the demo course first.")
             t1 = time.monotonic()
             event = emit(
                 "Quiz", "Retrieval", "draft_questions", "running", None,
                 "drafting quiz questions from your sources",
+                {"count": count, "focus_weak": bool(focus_weak), "attempt": 1},
+                kind="draft", attempt=1,
             )
             try:
                 drafts = quiz_agent.draft_questions(
@@ -1394,35 +1504,85 @@ class Service:
                 finish(event, "failed", (time.monotonic() - t1) * 1000,
                        "quiz drafting failed")
                 raise
-            finish(event, "ok", (time.monotonic() - t1) * 1000, f"{len(drafts)} drafts")
+            finish(event, "ok", (time.monotonic() - t1) * 1000, f"{len(drafts)} drafts",
+                   {"draft_count": len(drafts), "attempt": 1})
             t2 = time.monotonic()
             event = emit("Verifier", "Quiz", "verify_questions", "running", None,
-                         "checking each question against the cited pages")
+                         "checking each question against the cited pages",
+                         {"draft_count": len(drafts), "attempt": 1},
+                         kind="verify", attempt=1)
             try:
-                rejected = verifier.verify_questions_batch(self.db, self.llm, drafts, context)
+                rejected = verifier.verify_questions_batch(
+                    self.db, self.llm, drafts, context, course_id=course_id
+                )
             except Exception:
                 finish(event, "failed", (time.monotonic() - t2) * 1000,
                        "question verification failed")
                 raise
             finish(event, "ok" if not rejected else "partial",
                    (time.monotonic() - t2) * 1000, f"{len(rejected)} rejected",
-                   {"rejected": {str(k): v for k, v in rejected.items()}})
+                   {"rejected": {str(k): v for k, v in rejected.items()},
+                    "accepted": len(drafts) - len(rejected), "attempt": 1})
             accepted = [d for i, d in enumerate(drafts) if i not in rejected]
             # One repair attempt max for rejected drafts
             for idx, issues in list(rejected.items())[: self.settings.VERIFY_MAX_ATTEMPTS - 1]:
                 if idx >= len(drafts):
                     continue
-                repaired = quiz_agent.repair_question(self.llm, drafts[idx], issues, context)
-                ok, _ = verifier.verify_answer(
-                    self.db, self.llm,
-                    GroundedAnswer(answerable=True, answer=repaired.expected_answer, citations=repaired.citations),
-                    context,
+                t_rep = time.monotonic()
+                ev = emit(
+                    "Verifier", "Quiz", "repair_question", "running", None,
+                    "repairing a flagged question", {"issues": issues, "attempt": 1},
+                    kind="repair", attempt=1,
                 )
-                emit("Verifier", "Quiz", "verify_repair", "ok" if ok else "rejected", 0.0, "single repair")
+                try:
+                    repaired = quiz_agent.repair_question(
+                        self.llm, drafts[idx], issues, context
+                    )
+                except Exception:
+                    finish(ev, "failed", (time.monotonic() - t_rep) * 1000,
+                           "question repair failed")
+                    raise
+                finish(
+                    ev, "ok", (time.monotonic() - t_rep) * 1000, "question repair drafted",
+                    {"citation_count": len(repaired.citations), "attempt": 1},
+                )
+                t_rv = time.monotonic()
+                ev = emit(
+                    "Verifier", "Quiz", "verify_questions", "running", None,
+                    "re-checking the repaired question", {"attempt": 2},
+                    kind="verify", attempt=2,
+                )
+                try:
+                    ok, rep_issues, rep_detail = verifier.verify_answer_detailed(
+                        self.db, self.llm,
+                        GroundedAnswer(
+                            answerable=True, answer=repaired.expected_answer,
+                            citations=repaired.citations,
+                        ),
+                        context, course_id=course_id,
+                    )
+                except Exception:
+                    finish(ev, "failed", (time.monotonic() - t_rv) * 1000,
+                           "question verification failed")
+                    raise
+                finish(
+                    ev, "ok" if ok else "rejected", (time.monotonic() - t_rv) * 1000,
+                    "; ".join(rep_issues) if rep_issues else "supported",
+                    {"issues": rep_issues, "claims": rep_detail.get("claims", []),
+                     "citation_checks": rep_detail.get("citation_checks", []),
+                     "judge_called": rep_detail.get("judge_called", False),
+                     "verdict": rep_detail.get("verdict"), "attempt": 2},
+                )
                 if ok:
                     accepted.append(repaired)
             accepted = accepted[:count]
             if len(accepted) < self.settings.QUIZ_MIN_QUESTIONS:
+                emit(
+                    "Verifier", "Quiz", "withhold_quiz", "rejected", 0.0,
+                    "not enough verified questions could be generated",
+                    {"accepted": len(accepted), "rejected": len(rejected)},
+                    kind="withheld",
+                )
                 raise AppError(502, "QUIET_VERIFIER", "Not enough verified questions could be generated.")
             conn = self.db.connect()
             try:
@@ -1490,44 +1650,93 @@ class Service:
             rubric=rubric_models,
             citations=[Citation(**c) for c in json.loads(row["citations_json"] or "[]")],
         )
+        max_points = sum(r.points for r in rubric_models)
 
         def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
+            def verify_attempt(grade_obj, attempt: int):
+                ev = emit(
+                    "Verifier", "Quiz", "verify_grade", "running", None,
+                    "checking the grade against the rubric and sources",
+                    {"attempt": attempt}, kind="verify", attempt=attempt,
+                )
+                t = time.monotonic()
+                try:
+                    ok, issues, detail = verifier.verify_grade_detailed(
+                        self.db, self.llm, grade_obj, rubric_models, context,
+                        question=q_draft.prompt, student_answer=student_answer,
+                        course_id=course_id,
+                    )
+                except Exception:
+                    finish(ev, "failed", (time.monotonic() - t) * 1000,
+                           "grade verification failed")
+                    raise
+                finish(
+                    ev, "ok" if ok else "rejected", (time.monotonic() - t) * 1000,
+                    "; ".join(issues) if issues else "supported",
+                    {"issues": issues,
+                     "judge_called": detail.get("judge_called", False),
+                     "verdict": detail.get("verdict"), "attempt": attempt},
+                )
+                return ok, issues, detail
+
             t1 = time.monotonic()
             event = emit("Quiz", "Orchestrator", "grade_answer", "running", None,
-                         "grading your answer against the rubric")
+                         "grading your answer against the rubric",
+                         {"question_id": question_id, "max_points": max_points, "attempt": 1},
+                         kind="grade", attempt=1)
             try:
                 grade_draft = quiz_agent.grade_answer(self.llm, q_draft, student_answer, context)
             except Exception:
                 finish(event, "failed", (time.monotonic() - t1) * 1000,
                        "grading failed")
                 raise
-            finish(event, "ok", (time.monotonic() - t1) * 1000, "grade drafted")
-            t2 = time.monotonic()
-            event = emit("Verifier", "Quiz", "verify_grade", "running", None,
-                         "checking the grade against the rubric and sources")
-            try:
-                ok, issues = verifier.verify_grade(
-                    self.db, self.llm, grade_draft, rubric_models, context,
-                    question=q_draft.prompt, student_answer=student_answer,
-                )
-            except Exception:
-                finish(event, "failed", (time.monotonic() - t2) * 1000,
-                       "grade verification failed")
-                raise
-            finish(event, "ok" if ok else "rejected",
-                   (time.monotonic() - t2) * 1000, "; ".join(issues), {"issues": issues})
+            finish(event, "ok", (time.monotonic() - t1) * 1000, "grade drafted",
+                   {"awarded_points": grade_draft.awarded_points,
+                    "max_points": max_points, "attempt": 1})
+            ok, issues, detail = verify_attempt(grade_draft, 1)
+            attempts = 1
+            verification = {
+                "attempts": attempts,
+                "judge_called": bool(detail.get("judge_called")),
+                "verdict": detail.get("verdict"),
+                "issues": issues,
+            }
             if not ok and self.settings.VERIFY_MAX_ATTEMPTS >= 2:
-                grade_draft = quiz_agent.repair_grade(
-                    self.llm, grade_draft, issues, q_draft, student_answer, context
+                t_rep = time.monotonic()
+                ev = emit(
+                    "Verifier", "Quiz", "repair_grade", "running", None,
+                    "repairing the grade against the rubric", {"issues": issues, "attempt": 1},
+                    kind="repair", attempt=1,
                 )
-                ok, issues = verifier.verify_grade(
-                    self.db, self.llm, grade_draft, rubric_models, context,
-                    question=q_draft.prompt, student_answer=student_answer,
-                )
-                emit("Verifier", "Quiz", "verify_grade_repair", "ok" if ok else "rejected", 0.0, "; ".join(issues))
+                try:
+                    grade_draft = quiz_agent.repair_grade(
+                        self.llm, grade_draft, issues, q_draft, student_answer, context
+                    )
+                except Exception:
+                    finish(ev, "failed", (time.monotonic() - t_rep) * 1000,
+                           "grade repair failed")
+                    raise
+                finish(ev, "ok", (time.monotonic() - t_rep) * 1000, "grade repair drafted",
+                       {"awarded_points": grade_draft.awarded_points,
+                        "max_points": max_points, "attempt": 1})
+                ok, issues, detail = verify_attempt(grade_draft, 2)
+                attempts = 2
+                verification = {
+                    "attempts": attempts,
+                    "judge_called": bool(detail.get("judge_called")),
+                    "verdict": detail.get("verdict"),
+                    "issues": issues,
+                }
             if not ok:
-                return {"saved": False, "withheld": True, "issues": issues}
-            max_points = sum(r.points for r in rubric_models)
+                emit(
+                    "Verifier", "Quiz", "withhold_grade", "rejected", 0.0,
+                    "grade withheld: not verified", {"issues": issues, "attempts": attempts},
+                    kind="withheld",
+                )
+                return {
+                    "saved": False, "withheld": True, "issues": issues,
+                    "verification": verification,
+                }
             conn = self.db.connect()
             try:
                 conn.execute("BEGIN IMMEDIATE")
@@ -1551,8 +1760,14 @@ class Service:
                 conn.commit()
             finally:
                 conn.close()
+            t_plan = time.monotonic()
             plan_result = planner.replan(self.db, course_id, "quiz_graded", quiz_id=row["quiz_id"])
-            emit("Planner", "Verifier", "replan", "ok", 0.0, plan_result["reason_text"])
+            emit(
+                "Planner", "Verifier", "replan", "ok",
+                (time.monotonic() - t_plan) * 1000, plan_result["reason_text"],
+                {"version": plan_result["version"], "changes": plan_result["changes"]},
+                kind="replan",
+            )
             return {
                 "saved": True, "awarded_points": grade_draft.awarded_points,
                 "max_points": max_points, "feedback": grade_draft.feedback,
@@ -1561,6 +1776,7 @@ class Service:
                 "plan_version": plan_result["version"],
                 "reason_text": plan_result["reason_text"],
                 "changes": plan_result["changes"],
+                "verification": verification,
             }
 
         return self._execute(
@@ -1574,8 +1790,14 @@ class Service:
         course_id = self._require_course(workspace_id)
 
         def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
+            t0 = time.monotonic()
             result = planner.replan(self.db, course_id, "manual", exam_date)
-            emit("Planner", "Orchestrator", "replan", "ok", 0.0, result["reason_text"])
+            emit(
+                "Planner", "Orchestrator", "replan", "ok",
+                (time.monotonic() - t0) * 1000, result["reason_text"],
+                {"version": result["version"], "changes": result["changes"]},
+                kind="replan",
+            )
             return result
 
         return self._execute(
@@ -1606,21 +1828,28 @@ class Service:
 
         def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
             t0 = time.monotonic()
-            event = emit("Verifier", "Orchestrator", "check_citation", "running", None,
-                         "checking the quoted sentence on the page")
-            det_issues = verifier.check_citations(self.db, [citation])
+            event = emit(
+                "Verifier", "Orchestrator", "check_citation", "running", None,
+                "checking the quoted sentence on the page", {"attempt": 1},
+                kind="verify", attempt=1,
+            )
+            det_issues = verifier.check_citations(self.db, [citation], course_id=course_id)
             finish(
                 event, "ok" if not det_issues else "rejected",
                 (time.monotonic() - t0) * 1000,
                 "quote found on the cited page" if not det_issues else "; ".join(det_issues),
-                None if not det_issues else {"issues": det_issues},
+                {"ok": not det_issues, "issues": det_issues, "attempt": 1},
             )
             t1 = time.monotonic()
-            event = emit("Verifier", "Orchestrator", "integrity_probe", "running", None,
-                         "judging whether the claim is supported by the quote")
+            event = emit(
+                "Verifier", "Orchestrator", "integrity_probe", "running", None,
+                "judging whether the claim is supported by the quote", {"attempt": 1},
+                kind="verify", attempt=1,
+            )
             try:
                 ok, issues = verifier.verify_probe(
-                    self.db, self.llm, probe["claim"], citation, context
+                    self.db, self.llm, probe["claim"], citation, context,
+                    course_id=course_id,
                 )
             except Exception:
                 finish(event, "failed", (time.monotonic() - t1) * 1000,
@@ -1628,7 +1857,9 @@ class Service:
                 raise
             finish(
                 event, "rejected" if not ok else "supported",
-                (time.monotonic() - t1) * 1000, "; ".join(issues), {"issues": issues},
+                (time.monotonic() - t1) * 1000, "; ".join(issues),
+                {"issues": issues, "verdict": "supported" if ok else "unsupported",
+                 "attempt": 1},
             )
             return {
                 "probe": True, "claim": probe["claim"], "citation": probe["citation"],
@@ -1742,7 +1973,7 @@ class Service:
         summary_verified = False
         if overview is not None:
             summary_verified, _ = verifier.verify_summary(
-                self.db, overview.summary, overview.citations
+                self.db, overview.summary, overview.citations, course_id=course_id
             )
             self._store_course_summary(
                 course_id, overview.summary, overview.citations, summary_verified
@@ -1752,7 +1983,7 @@ class Service:
             if fallback is not None:
                 summary_text, summary_citations = fallback
                 summary_verified, _ = verifier.verify_summary(
-                    self.db, summary_text, summary_citations
+                    self.db, summary_text, summary_citations, course_id=course_id
                 )
                 if summary_verified:
                     self._store_course_summary(
