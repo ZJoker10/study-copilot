@@ -6,6 +6,22 @@
 
 On Render's free tier the service spins down after inactivity, so the first load (and the first fact-checker run) can take about a minute. Answers and quiz generation can take 20–30 seconds when the free-tier model queue is busy; each action shows live progress and the trace updates while it runs.
 
+> **Competition branch note:** the live URL currently serves `main` @ `8a92a46`. The local `competition/zyrelyx` branch adds structured trace events, claim-level verification, exact 60-minute planner budgets, grade traceability, security headers/Origin checks, run deadlines, a bounded demo cache, and a deterministic evaluation suite. Those changes are not pushed or deployed yet and require explicit approval; see the [submission checklist](docs/SUBMISSION_CHECKLIST.md).
+
+## Competition package (Zyrelyx Global AI Hackathon)
+
+| Document | What it covers |
+|---|---|
+| [docs/COMPETITION_REQUIREMENTS.md](docs/COMPETITION_REQUIREMENTS.md) | Official rules/schedule/judging sources, requirement-by-requirement status, Git-history/build-window analysis, and questions for the organizer |
+| [docs/COMPETITION_AUDIT.md](docs/COMPETITION_AUDIT.md) | Blunt baseline audit mapped to the rubric and the phased improvement plan |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Detailed architecture, Mermaid diagrams, verification flow, data model, orchestration, security, and scaling limits |
+| [docs/EVALUATION.md](docs/EVALUATION.md) | Offline deterministic evaluation methodology and results (labeled synthetic; not live-model accuracy) |
+| [docs/COMPETITION_PITCH.md](docs/COMPETITION_PITCH.md) | Problem, differentiator, rubric alignment, measured evidence, honest limits, and production path |
+| [docs/COMPETITION_DEMO_SCRIPT.md](docs/COMPETITION_DEMO_SCRIPT.md) | Final 3-minute walkthrough script with prep, spoken lines, expected screen states, and fallbacks |
+| [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) | Deliverable status, verification gate results, entrant/eligibility actions, attribution, Devpost fields, and pending approvals |
+
+Older planning notes (`docs/WRITEUP.md`, `docs/SUBMISSION.md`, `docs/DEMO_SCRIPT.md`, `docs/VIDEO_REHEARSAL.md`) are retained as historical archives; the table above is authoritative for the competition submission.
+
 [![CI](https://github.com/ZJoker10/study-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/ZJoker10/study-copilot/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
@@ -39,6 +55,8 @@ Uploading lecture PDFs to a generic chat assistant gives fluent answers with no 
 - **A plan that adapts to your material and quiz mistakes.** Uploading a PDF derives topics from its headings (or one validated LLM topic call when headings are insufficient, including several topics for long lectures) and rebuilds the plan. Graded answers update topic mastery in SQLite, and the deterministic Planner writes a new plan version with a diff and a plain-English reason explaining which topics gained or lost minutes after the quiz or upload.
 
 ## Architecture
+
+The detailed architecture, trust pipeline, data model, and scaling limits are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ```mermaid
 graph TD
@@ -80,9 +98,9 @@ graph TD
 |---|---|
 | **Retrieval** (`app/agents/retrieval.py`) | FTS5 BM25 keyword search over page-aware chunks with a LIKE fallback, course isolation, and untrusted-source wrapping. No embeddings API. |
 | **Quiz** (`app/agents/quiz.py`) | Drafts and repairs grounded quiz questions with rubrics and citations; grades and repairs student answers using Pydantic-validated JSON output. |
-| **Verifier** (`app/agents/verifier.py`) | Normalized verbatim quote-on-page check and rubric arithmetic first, then a fresh-context LLM judge. Skips the LLM when deterministic checks fail. Also verifies the course summary and fact-checker probe. |
-| **Planner** (`app/agents/planner.py`) | Pure Python mastery-weighted, largest-remainder allocation over up to 14 days, deterministic plan diff, "why it changed" text, and transactional replan. No LLM calls. |
-| **Orchestrator** (`app/services.py`) | Anonymous workspace cookie, active course selection, explicit demo activation (never auto-loads), PDF uploads with derived topics, background run execution with live trace updates, run and trace persistence, rate limits, document-signature-aware demo cache shared across demo workspaces, and friendly quota/error mapping. |
+| **Verifier** (`app/agents/verifier.py`) | Normalized verbatim quote-on-page and claim-citation checks, course-scoped citations, and rubric arithmetic first, then a fresh-context LLM judge. Skips the LLM when deterministic checks fail. Returns claim/rubric/arithmetic evidence for traces and persists accepted grade verification. Also verifies the course summary and fact-checker probe. |
+| **Planner** (`app/agents/planner.py`) | Pure Python mastery-weighted, largest-remainder allocation over 1–14 days; every day sums to exactly 60 minutes with a 5-minute topic floor when it fits, deterministic plan diff, "why it changed" text, and transactional replan. No LLM calls. |
+| **Orchestrator** (`app/services.py`) | Anonymous workspace cookie, active course selection, explicit demo activation (never auto-loads), PDF uploads with derived topics, background run execution with live trace updates, structured persistent trace events, run wall-clock deadline, bounded LRU demo cache shared across demo workspaces, rate limits, and friendly quota/error mapping. |
 | **Study guide export** (`app/export.py`) | Deterministic reportlab PDF from stored verified summary, checked quotes, topic-matched source excerpts, mastery, plan, sources, and practice questions. No LLM calls. |
 
 ## Run locally
@@ -99,18 +117,24 @@ Open `http://localhost:8000`; health check at `/healthz`. The app loads `.env` a
 
 ### Environment variables
 
-See `.env.example` for the full list. Main ones: `LLM_PROVIDER` (`groq`, `gemini`, or `fake`), `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-120b`), `GEMINI_API_KEY`, `VERIFY_MAX_ATTEMPTS=2`, `DEMO_DAYS_UNTIL_EXAM=10`, `COOKIE_SECURE=false` (set `true` on Render), `TRUST_PROXY=true`, `DATA_DIR`, `SEED_DIR`.
+See `.env.example` for the full list. Main ones: `LLM_PROVIDER` (`groq`, `gemini`, or `fake`), `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-120b`), `GROQ_FALLBACK_MODEL` (`openai/gpt-oss-20b`), `GEMINI_API_KEY`, `VERIFY_MAX_ATTEMPTS=2`, `RUN_DEADLINE_S=120`, `DEMO_CACHE_MAX_ENTRIES=128`, `DEMO_DAYS_UNTIL_EXAM=10`, `COOKIE_SECURE=false` (set `true` on Render), `TRUST_PROXY=true`, `ALLOWED_ORIGINS=` (optional comma-separated extra origins for mutating requests), `DATA_DIR`, `SEED_DIR`.
 
-### Tests
+### Tests and evaluation
 
 ```bash
 env -u PYTHONPATH .venv/bin/python -m pytest -q
-.venv/bin/ruff check .
+env -u PYTHONPATH .venv/bin/ruff check .
 node --check app/static/app.js
-.venv/bin/python scripts/build_demo_course.py
+env -u PYTHONPATH .venv/bin/python scripts/build_demo_course.py
+
+# Deterministic offline evaluation (synthetic FakeLLMProvider guardrail checks)
+env -u PYTHONPATH .venv/bin/python -m tests.evaluation.run_evaluation \
+  --json-out tests/evaluation/latest_report.json \
+  --markdown-out tests/evaluation/latest_report.md
+env -u PYTHONPATH .venv/bin/python -m pytest tests/evaluation -q
 ```
 
-CI (`.github/workflows/ci.yml`) runs `ruff check .` and `python -m pytest -q` on Python 3.12.
+CI (`.github/workflows/ci.yml`) runs `ruff check .` and `python -m pytest -q` on Python 3.12 (the evaluation wrapper is part of pytest). The normal suite covers contracts, migrations, FTS retrieval, verifier gates, planner budgets, API workflows, uploads, provider fallback, async runs, UI constraints, security headers/Origin checks, run deadlines, demo-cache bounds, grade traceability, and the evaluation suite.
 
 ## Screenshots from the live app
 
@@ -120,13 +144,15 @@ CI (`.github/workflows/ci.yml`) runs `ruff check .` and `python -m pytest -q` on
 
 ## Evidence (measured)
 
-Measured results only; each item is reproducible with the commands above unless marked live.
+Measured results only; each item is reproducible with the commands above unless marked live. The live observations below were captured on deployed `main` @ `8a92a46` on the dates noted and are historical; the local competition branch changes have not been deployed.
 
-- **Automated suite:** `69 passed` with `pytest -q` (local, Python 3.12) and `ruff check .` clean; `node --check app/static/app.js` clean.
-- **Adversarial tests now covered:** hidden prompt-injection instructions inside a PDF stay escaped and cannot pass a fabricated citation; invalid rubric totals (zero, negative, empty, duplicate criteria) are rejected deterministically; uploading invalidates cached demo results; an unverified summary is stored as unverified and never returned by `/api/state`; read-only endpoints do not mint a workspace cookie; async runs stream live trace events and persist failures for polling; a second workspace reuses the cached demo probe result with no LLM calls; study-guide PDFs contain verified material and reject empty courses; invalid exam dates return HTTP 400; uploads fall back to a verified extractive summary when the overview call is unavailable.
-- **Local headless browser verification (Playwright, deterministic fake provider):** empty start with `Upload your PDF` and `Try the demo course` buttons (no auto-load), upload from empty creates a new course with real section-heading examples (no filename fallback), create course then upload, stale workspace cookie recovery after data reset, demo activation via explicit demo button, fact-checker auto-switches to demo, one pink primary action button, "How this was checked" first card in Study tools, single study guide download link, `Press Start 2P` exactly once in CSS, no `innerHTML`, no `border: 2px`, no `win-controls`. All checks pass with no console or page errors at desktop (1366x768) and mobile (390x844).
-- **Live notebook-studio E2E on deployed `main` (Dec 25, 2026, real Groq, fresh browser context):** page loaded in 2.0 s (warm); async fact-checker probe finished in 1.3 s with `REJECTED` and `check_citation` + `integrity_probe` in the trace; a second probe returned from cache in 0.1 s; created course `Cell Biology 101`, uploaded `cell_notes.pdf` in 1.1 s (1 overview call, verified summary), downloaded `study-guide-cell-biology-101.pdf` (4027 bytes); asked a suggested question in 1.3 s (verified cited answer); generated a 2-question quiz in 1.8 s; graded an answer in 2.3 s with `GRADE VERIFIED` and the scope note. Estimated **8 LLM requests** (1 probe + 1 upload + 2 ask + 2 quiz + 2 grade), no console errors. A follow-up check confirmed the demo study-guide PDF (5174 bytes) and trace status `Checked · 2 steps · 1 rejected`.
-- **Live final real-Groq non-CS nutrition PDF E2E (Dec 25, 2026, deployed `main`):** created a user course, uploaded `nutrition_basics.pdf` (1 LLM overview call; summary verified; topics `Macronutrients`, `Micronutrients` from headings), asked `Explain Macronutrients in your own words.` and got a verified cited answer after one repair, generated a 2-question quiz, submitted a deliberately wrong answer and got `0 / 2`, `GRADE VERIFIED`, what-was-missing and where-to-read, and plan v2 with `Macronutrients +40 min`, `Micronutrients −40 min`, ran the fact-checker probe (`unsupported`, `REJECTED`), and confirmed an invalid `.txt` upload returns HTTP 400 with "File does not start with %PDF magic bytes." No demo content appeared in the user course. Estimated LLM requests for the run: **10** (1 overview + 4 ask + 2 quiz + 2 grade + 1 probe), under the 15-request verification cap.
+- **Automated suite (local `competition/zyrelyx` branch):** `84 passed` with `pytest -q` (local, Python 3.12; one upstream Starlette deprecation warning), `ruff check .` clean, `node --check app/static/app.js` clean.
+- **Deterministic evaluation suite (offline, synthetic):** **36 / 36 checks across 8 scenarios** with byte-identical JSON/Markdown reports; these measure guardrail/workflow invariants with `FakeLLMProvider` against real service/database/planner code, not live-model accuracy. See [docs/EVALUATION.md](docs/EVALUATION.md) and `tests/evaluation/latest_report.md`.
+- **Local browser smoke on `competition/zyrelyx` (Playwright headless Chromium, local fake provider, desktop 1440×1000 + mobile 390×844):** empty-first start (`Upload your PDF` / `Try the demo course`, 0 docs, 0 example buttons), demo activation (4 docs, CS 210 title, 3 suggested questions), fact-checker **REJECTED** (`unsupported`) with trace auto-expanded and `check_citation` + `integrity_probe`, grounded Ask with cited answer, 2-question quiz + wrong-answer grade **GRADE VERIFIED** + plan v2 + trace `verify_grade`/`replan`, **Reset workspace** returning to empty, mobile tabs and Study tools pane. No console/page/network errors. Local fake-provider smoke, not the live deployment.
+- **Local curl checks on `competition/zyrelyx` (uvicorn + fake provider):** `/health` returns 200 with CSP and security headers; cross-origin `POST /api/ask` (`Origin: https://evil.example`) returns 403 `BAD_ORIGIN`; fresh `/api/state` is `empty: true`; explicit demo activation yields 4 documents, 4 topics, plan version 1; cross-origin `/api/reset` returns 403 and leaves the demo intact.
+- **Hardening and adversarial coverage:** security headers/CSP (including relaxed `/docs` CSP), Origin allow/deny (evil, `null`, same-origin, `ALLOWED_ORIGINS`, proxy headers, no cookie on rejection), sync/async `RUN_DEADLINE_S=0.0` fail-closed 504 persisted as a failed run, bounded LRU demo cache, grade verification details returned/traced/persisted, judge-rejected grade withheld without saving or plan mutation, legacy `answers` table migration adds `verification_json`; hidden prompt-injection instructions inside a PDF stay escaped and cannot pass a fabricated citation; invalid rubric totals (zero, negative, empty, duplicate criteria) are rejected deterministically; uploading invalidates cached demo results; an unverified summary is stored as unverified and never returned by `/api/state`; read-only endpoints do not mint a workspace cookie; async runs stream live trace events and persist failures for polling; a second workspace reuses the cached demo probe result with no LLM calls; study-guide PDFs contain verified material and reject empty courses; invalid exam dates return HTTP 400; uploads fall back to a verified extractive summary when the overview call is unavailable.
+- **Live notebook-studio E2E on deployed `main` @ `8a92a46` (Dec 25, 2026, real Groq, fresh browser context):** page loaded in 2.0 s (warm); async fact-checker probe finished in 1.3 s with `REJECTED` and `check_citation` + `integrity_probe` in the trace; a second probe returned from cache in 0.1 s; created course `Cell Biology 101`, uploaded `cell_notes.pdf` in 1.1 s (1 overview call, verified summary), downloaded `study-guide-cell-biology-101.pdf` (4027 bytes); asked a suggested question in 1.3 s (verified cited answer); generated a 2-question quiz in 1.8 s; graded an answer in 2.3 s with `GRADE VERIFIED` and the scope note. Estimated **8 LLM requests** (1 probe + 1 upload + 2 ask + 2 quiz + 2 grade), no console errors. A follow-up check confirmed the demo study-guide PDF (5174 bytes) and trace status `Checked · 2 steps · 1 rejected`.
+- **Live final real-Groq non-CS nutrition PDF E2E (Dec 25, 2026, deployed `main` @ `8a92a46`):** created a user course, uploaded `nutrition_basics.pdf` (1 LLM overview call; summary verified; topics `Macronutrients`, `Micronutrients` from headings), asked `Explain Macronutrients in your own words.` and got a verified cited answer after one repair, generated a 2-question quiz, submitted a deliberately wrong answer and got `0 / 2`, `GRADE VERIFIED`, what-was-missing and where-to-read, and plan v2 with `Macronutrients +40 min`, `Micronutrients −40 min`, ran the fact-checker probe (`unsupported`, `REJECTED`), and confirmed an invalid `.txt` upload returns HTTP 400 with "File does not start with %PDF magic bytes." No demo content appeared in the user course. Estimated LLM requests for the run: **10** (1 overview + 4 ask + 2 quiz + 2 grade + 1 probe), under the 15-request verification cap.
 - **Live trace timings from that run (warm instance):** Ask `fts5_search` 1 ms, `draft_answer` 585 ms, `verify_answer` **rejected** 723 ms, `repair_answer` 814 ms, `verify_answer` ok 499 ms (4.0 s total); Quiz `draft_questions` 1125 ms, `verify_questions` 615 ms (3.1 s); Grade `grade_answer` 812 ms, `verify_grade` 346 ms (2.6 s); probe `integrity_probe` rejected 471 ms (1.8 s). The live Ask run genuinely exercised the reject-then-repair path.
 - **Live cold start (Dec 24, 2026, fresh browser context):** first page load completed in **17.7 s** after Render woke from sleep (two transient 503/405 responses while waking, then 200); the fact-checker probe returned HTTP 200 with verdict `unsupported`. Cold starts and free-tier queueing are much slower than the warm timings above; see Error handling and latency.
 
@@ -135,29 +161,38 @@ Measured results only; each item is reproducible with the commands above unless 
 - **Provider failures** (`LLMTimeout`, `LLMRateLimited`, `LLMUnavailable`, `LLMInvalidOutput`) retry with bounded exponential backoff and map to HTTP 504, 429 (with `Retry-After`), 503, and 502 with clear messages. When the free quota runs out, `QUOTA_EXCEEDED` is shown and cached demo results remain available.
 - **Upload validation**: 10 MB and 100 page limits, `%PDF` magic bytes, encryption, page count, and a 50-character minimum of extractable text; at most 5 documents per course.
 - **Why some answers take over 25 s:** answers run two sequential model calls (draft + independent judge), grades and quiz generation run similar verification chains, and the free tier can queue requests or answer 429s with a `Retry-After` delay before bounded retries. A fresh Render instance also has to spin up. Verification is not removed to hide this. Instead, ask/quiz/grade/plan/probe run in the background (`?async=1`) so the UI polls the run, shows live trace steps and elapsed time while waiting, and records per-handoff latency. A request that times out after retries returns a clear 504 instead of an unverified answer.
-- **Groq free-tier limits:** for `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b`, the [official rate-limits page](https://console.groq.com/docs/rate-limits) lists **10 RPM, 100 RPD, 8K TPM, 200K TPD**. An uncached full demo flow uses roughly 7 LLM requests and 13K tokens, so expect about **12–14 full demo runs per day**; repeated demo answers, quizzes, and the deterministic probe are cached across demo workspaces and keyed by the course's document signature so they do not call the LLM.
+- **Hardening on `competition/zyrelyx`:** mutating browser requests must be same-origin (or listed in `ALLOWED_ORIGINS`), with `Origin: null` rejected and non-browser clients without `Origin` allowed; the boundary sends CSP and related security headers (product page allows only self + Google Fonts scripts/styles; Swagger/ReDoc get a relaxed CSP); each run has a wall-clock `RUN_DEADLINE_S` (default 120 s) that fails closed with HTTP 504 `RUN_DEADLINE` and persists the failed run; the shared demo cache is an `OrderedDict` LRU bounded by `DEMO_CACHE_MAX_ENTRIES` (default 128); accepted grades persist `verification_json`, while rejected grades are withheld without changing mastery or plan.
+- **Groq free-tier limits:** for `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `qwen/qwen3.8-27b`, the [official rate-limits page](https://console.groq.com/docs/rate-limits) lists **10 RPM, 100 RPD, 8K TPM, 200K TPD**. An uncached full demo flow uses roughly 7 LLM requests and 13K tokens, so expect about **12–14 full demo runs per day**; repeated demo answers, quizzes, and the deterministic probe are cached across demo workspaces and keyed by the course's document signature so they do not call the LLM. On the competition branch the cache is bounded to `DEMO_CACHE_MAX_ENTRIES` entries and invalidated on upload/reset.
 
 ## Known limitations
 
-- **Render free tier uses ephemeral disk**: uploaded PDFs, workspace state, and the SQLite database are wiped on restart or redeploy. The preloaded demo course is restored from `seed/demo_course.json` at startup.
-- **Keyword retrieval only**: FTS5 BM25 matches keywords; there is no semantic or embedding-based search, so a question must share useful terms with the notes (or be rephrased).
-- **Anonymous workspaces**: an HttpOnly cookie isolates each browser workspace, with per-workspace and per-IP rate limits. There are no accounts, payments, or long-term storage. Do not upload confidential documents to the public deployment.
-- **Fact-checker needs the LLM judge**: the deliberate false claim passes the deterministic quote check by design, so on a cold or quota-exhausted instance the probe needs a live model call or shows a clear error.
-- **PDFs only, text-based**: scanned images without an extractable text layer are rejected rather than OCR'd.
+- **Render free tier uses ephemeral disk**: uploaded PDFs, workspace state, and the SQLite database are wiped on restart or redeploy. The demo course is restored from `seed/demo_course.json` at startup but only appears in a workspace after explicit **Try the demo course** / **Test the fact-checker** activation.
+- **Keyword retrieval only**: FTS5 BM25 matches keywords; there is no semantic or embedding-based search, so a question must share useful terms with the notes (or be rephrased). Scanned images without an extractable text layer are rejected rather than OCR'd.
+- **Anonymous workspaces**: an HttpOnly cookie isolates each browser workspace, with per-workspace and per-IP rate limits. There are no accounts, payments, or long-term storage. Do not upload confidential documents to the public deployment. Resetting a workspace clears that workspace's courses/uploads/plans/runs; other workspaces are untouched.
+- **Single-process prototype limits**: the run worker pool (`MAX_WORKERS=2`), rate-limit buckets, and demo cache are process-local; SQLite and uploads live on the local disk. Horizontal scaling would need shared persistence, a durable job queue/cache/rate limiter, and retention cleanup (no cleanup job exists yet).
+- **Runs have a deadline, not cancellation**: `RUN_DEADLINE_S` fails a run closed, but there is no user-triggered cancel endpoint, and queued work can wait behind two workers.
+- **Fact-checker needs the LLM judge**: the deliberate false claim passes the deterministic quote check by design, so on a cold or quota-exhausted instance the probe needs a live model call or shows a clear error rather than faking a rejection.
+- **Grading scope**: deterministic checks plus a fresh-context judge verify rubric arithmetic, citations, and consistency; this is fail-closed reliability, not a guarantee of human-equivalent semantic grading.
+- **Live deployment lag**: the Render instance currently serves `main` @ `8a92a46`; the competition branch improvements are local pending approval to push/deploy. Competition-specific eligibility and build-window questions are tracked in [docs/COMPETITION_REQUIREMENTS.md](docs/COMPETITION_REQUIREMENTS.md) and [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md).
 
 ## Third-party libraries and models
 
 | Dependency | Version | Role |
 |---|---|---|
+| Python | 3.12 | Runtime |
 | fastapi | 0.168.4 | HTTP API and static assets |
 | uvicorn | 0.58.0 | ASGI server |
 | httpx | 0.29.0 | Direct REST calls to LLM providers |
 | pydantic | 2.14.4 | Validated structured outputs |
 | pypdf | 7.4.2 | PDF text extraction |
 | python-multipart | 0.0.37 | Multipart PDF uploads |
-| reportlab | unpinned | Demo course PDF generation and study-guide PDF export |
+| reportlab | unpinned in requirements/pyproject | Demo course PDF generation and study-guide PDF export |
+| SQLite + FTS5 | Python stdlib `sqlite3` | Persistence and keyword retrieval |
 | pytest, ruff | dev | Tests and linting |
+| Google Fonts | Nunito Sans, Space Mono, Press Start 2P | Frontend typography via `fonts.googleapis.com` / `fonts.gstatic.com` |
+| Render | free web service (`render.yaml`) | Hosting |
+| GitHub + GitHub Actions | `.github/workflows/ci.yml` | Source hosting and CI |
 
-**Models (remote APIs only, no local weights):** Groq `openai/gpt-oss-120b` by default (strict JSON schema outputs), Gemini `gemini-3.5-flash-lite` as an env-switchable alternative, and a `fake` provider for offline deterministic tests. No embeddings model or vector database is used.
+**Models (remote APIs only, no local weights):** Groq `openai/gpt-oss-120b` by default (strict JSON schema outputs) with `openai/gpt-oss-20b` fallback on persistent 429, Google Gemini `gemini-3.5-flash-lite` as an env-switchable alternative, and a `fake` provider for offline deterministic tests. No embeddings model or vector database is used in the retrieval path.
 
-All application code, prompts, and the four CS 210 demo lectures are original work, released under the [MIT License](LICENSE).
+All application code, prompts, UI icons, and the four CS 210 demo lectures (Markdown sources and reportlab-generated PDFs in `seed/`) are original work, released under the [MIT License](LICENSE). Third-party components are credited in [docs/SUBMISSION_CHECKLIST.md §5](docs/SUBMISSION_CHECKLIST.md).

@@ -1,5 +1,7 @@
 # Study Copilot — Devpost Submission
 
+> **Historical archive (superseded for the Zyrelyx submission).** This draft predates the final competition package, contains older test counts (69), and describes the live `main` build rather than the hardened competition branch. Use [COMPETITION_PITCH.md](COMPETITION_PITCH.md), [ARCHITECTURE.md](ARCHITECTURE.md), [EVALUATION.md](EVALUATION.md), and [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) as the authoritative Devpost source material.
+
 **Tagline:** Exam prep that fact-checks itself
 
 **Live app:** https://study-copilot-xd5s.onrender.com/

@@ -1,5 +1,7 @@
 # Study Copilot — Hackathon Write-up
 
+> **Historical archive (superseded for the Zyrelyx submission).** This write-up predates the final competition package and does not describe the Phase A–D changes (structured trace kinds, claim-level verification, exact 60-minute planner budgets, grade traceability, hardening, deterministic evaluation). Authoritative documents: [COMPETITION_PITCH.md](COMPETITION_PITCH.md), [ARCHITECTURE.md](ARCHITECTURE.md), [EVALUATION.md](EVALUATION.md), [COMPETITION_DEMO_SCRIPT.md](COMPETITION_DEMO_SCRIPT.md), [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md), and the main [README](../README.md).
+
 **Tagline:** Exam prep that fact-checks itself
 
 ## Problem

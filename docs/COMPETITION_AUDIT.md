@@ -99,12 +99,16 @@ Ordered for the judging rubric and constrained by the project rules (no rewrite/
 - Inflating benchmarks, inventing live-model accuracy numbers, or presenting synthetic Fake-provider results as Groq/Gemini accuracy — violates integrity rules.
 - Rewriting Git history or moving the existing `v1.0-submission` tag — explicitly forbidden; eligibility ambiguity must be disclosed, not hidden.
 
-## 7. Proposed implementation phases (awaiting approval)
+## 7. Implementation phases — status
 
-1. **Phase A — Trust core (P0-1, P0-2, P0-4):** structured trace schema + migration + workflow instrumentation; claim-level verification and course-scoped citations; planner budget fix. Gate: all existing tests + new unit/integration tests, ruff, `node --check`.
-2. **Phase B — Evidence (P0-3):** `tests/evaluation/` + deterministic report generator + `docs/EVALUATION.md`. Gate: suite reproducible offline, results labeled synthetic.
-3. **Phase C — Hardening (P1-1, P1-2):** security headers/Origin check, wall-clock run deadline, cache bound, grade traceability. Gate: browser E2E smoke (empty-first, demo, probe, ask, quiz/grade, reset), incognito-style curl checks.
-4. **Phase D — Competition package (P0-5):** ARCHITECTURE.md with Mermaid, PITCH, DEMO_SCRIPT, README refresh, limitations, submission checklist, final commit reference. Gate: every link/claim cross-checked against code and tests.
-5. **Phase E — Final verification + (only with explicit approval) push/deploy and video recording.**
+Phases A–D are complete locally on `competition/zyrelyx`; Phase E (push/deploy/video/Devpost) awaits explicit approval and entrant actions. No push, deploy, tag move, or history rewrite has been done.
+
+1. **Phase A — Trust core (P0-1, P0-2, P0-4) — DONE (`7ce9b1e`):** structured trace schema (`kind`, `attempt`, `event_version`) + additive migrations + workflow instrumentation; claim-level verification and course-scoped citations; exact 60-minute per-day planner budget. Verified by unit/integration tests, ruff, `node --check`.
+2. **Phase B — Evidence (P0-3) — DONE (`57a7040`):** `tests/evaluation/` (8 scenarios, 36 checks) + deterministic JSON/Markdown report + [EVALUATION.md](EVALUATION.md). Reproducible offline; results labeled synthetic.
+3. **Phase C — Hardening (P1-1, P1-2) — DONE (`fd860e6`):** security headers/CSP + Origin check on mutating requests, wall-clock `RUN_DEADLINE_S` fail-closed deadline, bounded LRU demo cache, grade traceability persisted in `answers.verification_json`, judge-rejected grades withheld. Verified by 84 passing tests, local Playwright browser smoke (empty-first, demo, probe, ask, quiz/grade, reset, mobile), and curl security/Origin checks.
+4. **Phase D — Competition package (P0-5) — DONE in [ARCHITECTURE.md](ARCHITECTURE.md), [COMPETITION_PITCH.md](COMPETITION_PITCH.md), [COMPETITION_DEMO_SCRIPT.md](COMPETITION_DEMO_SCRIPT.md), [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md), and refreshed [README](../README.md):** Mermaid architecture, pitch, final demo script, README links/attribution/limitations, submission checklist, archived stale docs. Gate: links and claims cross-checked against code/tests.
+5. **Phase E — Final verification + (only with explicit approval) push/deploy/video/Devpost — PENDING:** tracked item-by-item in [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md).
+
+Residual limitations that remain by design or scope: no user-triggered run cancellation, no retention cleanup job, no accounts/payments, keyword-only retrieval, no OCR, single-process limits (documented in [ARCHITECTURE.md](ARCHITECTURE.md) §11). Eligibility and original-build-window questions remain entrant actions (see [COMPETITION_REQUIREMENTS.md](COMPETITION_REQUIREMENTS.md) §2 and §7).
 
 No push, deploy, tag move, or history rewrite will be done without explicit approval.

@@ -1,6 +1,8 @@
 # Demo Script (~3 minutes)
 
-For a timed click-by-click rehearsal sheet with spoken lines and expected screen states, see [VIDEO_REHEARSAL.md](VIDEO_REHEARSAL.md).
+> **Historical archive (superseded for the Zyrelyx submission).** This older script predates the empty-first/reset lifecycle and structured traces. Use [COMPETITION_DEMO_SCRIPT.md](COMPETITION_DEMO_SCRIPT.md) for the final timed walkthrough.
+
+For a timed click-by-click rehearsal sheet with spoken lines and expected screen states, see [VIDEO_REHEARSAL.md](VIDEO_REHEARSAL.md) (also archived).
 
 ## Setup
 
