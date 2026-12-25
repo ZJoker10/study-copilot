@@ -19,9 +19,11 @@ const AGENT_COLORS = {
   Planner: "var(--agent-planner)",
 };
 let pollTimer = null;
+let pollSeq = 0;
 let docLabels = {};
 let quizState = null;
 let previewTimer = null;
+let lastState = null;
 
 function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 function el(tag, text, cls) {
@@ -45,6 +47,42 @@ function notice(msg) {
   box.textContent = msg;
   box.classList.remove("hidden");
 }
+function clearNotice() {
+  const box = $("notice");
+  box.textContent = "";
+  box.classList.add("hidden");
+}
+function showFeedback(id, msg, kind) {
+  const box = $(id);
+  if (!box) return;
+  if (!msg) {
+    box.textContent = "";
+    box.className = "form-feedback hidden";
+    return;
+  }
+  box.textContent = msg;
+  box.className = `form-feedback ${kind || "info"}`;
+}
+function liveLabel(labelEl, prefix) {
+  const started = Date.now();
+  let current = prefix;
+  const render = () => {
+    const secs = Math.max(0, Math.round((Date.now() - started) / 1000));
+    labelEl.textContent = `${current} · ${secs}s`;
+  };
+  render();
+  const timer = setInterval(render, 500);
+  return {
+    update(text) { if (text) current = text; render(); },
+    stop() { clearInterval(timer); },
+  };
+}
+function latestRunLabel(run, fallback) {
+  const events = run && run.events ? run.events : [];
+  const last = events[events.length - 1];
+  if (!last) return fallback;
+  return last.summary || last.action || fallback;
+}
 async function api(path, options = {}) {
   const res = await fetch(path, {
     credentials: "same-origin",
@@ -53,8 +91,12 @@ async function api(path, options = {}) {
   });
   const data = await res.json().catch(() => ({ error: { message: "Invalid response" } }));
   if (!res.ok) {
-    notice((data.error && data.error.message) || `Request failed (${res.status})`);
-    throw new Error((data.error && data.error.message) || res.statusText);
+    const message = (data.error && data.error.message) || `Request failed (${res.status})`;
+    notice(message);
+    const err = new Error(message);
+    err.noticed = true;
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -262,7 +304,8 @@ function setTraceExpanded(expanded) {
   btn.textContent = expanded ? "Hide full timeline" : "Show full timeline";
 }
 function clearTrace() {
-  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  pollSeq += 1;
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
   const status = $("trace-status");
   status.textContent = "Waiting for a run…";
   status.classList.remove("is-running", "is-done", "is-failed");
@@ -270,7 +313,12 @@ function clearTrace() {
   setTraceExpanded(false);
 }
 function renderState(state) {
-  setDocLabels(state.documents || []);
+  lastState = state;
+  const docs = state.documents || [];
+  const limits = state.limits || {};
+  const maxMb = Math.max(1, Math.round((limits.max_upload_bytes || 10485760) / 1048576));
+  const maxDocs = limits.max_docs_per_course || 5;
+  setDocLabels(docs);
   renderCourses(state);
   renderSummary(state.summary);
   renderExamples(state.examples || []);
@@ -278,28 +326,63 @@ function renderState(state) {
   $("exam-date").textContent = state.course.exam_date ? `Exam: ${state.course.exam_date}` : "No exam date set";
   $("countdown").textContent = countdownText(state.course.exam_date);
   const needsUpload = Boolean(state.needs_upload);
+  const isDemo = Boolean(state.course.is_demo);
   $("needs-upload").classList.toggle("hidden", !needsUpload);
   $("ask-btn").disabled = needsUpload;
   $("quiz-btn").disabled = needsUpload;
+
+  $("upload-target-hint").textContent = isDemo
+    ? "Starts a new course of your own"
+    : "Adds to the active course";
+  $("upload-help").textContent = isDemo
+    ? "Uploading while the demo is active creates your own course and leaves the demo untouched."
+    : `Adds to ${state.course.title} (${docs.length}/${maxDocs} sources).`;
+  if (!$("upload-file").files || !$("upload-file").files.length) {
+    $("upload-file-name").textContent = `Choose a text-based PDF up to ${maxMb} MB.`;
+  }
+
+  for (const id of ["source-guide-link", "guide-download"]) {
+    const link = $(id);
+    link.classList.toggle("is-disabled", needsUpload);
+    link.setAttribute("aria-disabled", needsUpload ? "true" : "false");
+    link.href = needsUpload ? "#" : "/api/export/study-guide.pdf";
+  }
+  $("guide-hint").textContent = needsUpload
+    ? "Upload a PDF to build a printable study guide from verified course material."
+    : `Printable study guide for ${state.course.title}: verified summary, key quotes, your plan and practice questions.`;
+
   const probeAvailable = Boolean(state.probe);
   $("probe-btn").disabled = !probeAvailable;
   $("chat-probe-shortcut").disabled = !probeAvailable;
-  $("probe-hint").textContent = probeAvailable ? "" : "Switch to the demo course to run the fact-checker probe.";
-  $("chat-probe-shortcut").title = probeAvailable ? "" : "Switch to the demo course to run the fact-checker probe.";
+  $("probe-switch-wrap").classList.toggle("hidden", probeAvailable);
+  $("probe-switch-demo").disabled = probeAvailable;
+  $("probe-hint").textContent = probeAvailable
+    ? ""
+    : "The fact-checker test uses the demo course. Switch to the demo course to run it here.";
+  $("chat-probe-shortcut").title = probeAvailable
+    ? ""
+    : "Switch to the demo course to run the fact-checker probe.";
+  if (!probeAvailable) {
+    $("chat-probe-status").textContent =
+      "Available on the demo course — use “Switch to demo course and test” in Study tools.";
+  } else if ($("chat-probe-status").textContent.startsWith("Available on the demo course")) {
+    $("chat-probe-status").textContent = "";
+  }
 
   const list = $("document-list");
   clear(list);
-  if (!state.documents || !state.documents.length) {
+  if (!docs.length) {
     list.appendChild(el("p", "No sources yet — upload a PDF to begin.", "empty-state"));
   }
-  for (const d of state.documents || []) {
+  for (const d of docs) {
     const card = el("div", undefined, "doc-card");
     const m = /Lecture\s+(\d+)/i.exec(d.title || "");
     card.classList.add(m && d.is_demo ? `tab-${(Number(m[1]) - 1) % 4}` : "tab-upload");
     card.appendChild(icon("File", "doc-icon"));
     const docText = el("div", undefined, "doc-text");
     docText.appendChild(el("div", d.title, "doc-name"));
-    docText.appendChild(el("div", `${d.page_count} pages${d.is_demo ? " · demo" : ""}`, "doc-meta"));
+    const pageLabel = `${d.page_count} page${d.page_count === 1 ? "" : "s"}`;
+    docText.appendChild(el("div", `${pageLabel}${d.is_demo ? " · demo" : ""}`, "doc-meta"));
     card.appendChild(docText);
     list.appendChild(card);
   }
@@ -387,7 +470,7 @@ function renderTrace(run) {
       (rejected ? ` · ${rejected} rejected and repaired` : " · all checks passed");
   } else {
     status.classList.add("is-failed");
-    status.textContent = `Run ${run.status}`;
+    status.textContent = run.error_message ? `Run failed · ${run.error_message}` : `Run ${run.status}`;
   }
   const list = $("trace-list");
   clear(list);
@@ -440,19 +523,63 @@ function renderTrace(run) {
     list.appendChild(li);
   }
 }
-function startPolling(runId) {
-  if (pollTimer) clearInterval(pollTimer);
-  const tick = async () => {
-    try {
-      const run = await api(`/api/runs/${runId}`);
-      renderTrace(run);
-      if (run.status !== "running") { clearInterval(pollTimer); pollTimer = null; }
-    } catch (_) { clearInterval(pollTimer); pollTimer = null; }
-  };
-  tick();
-  pollTimer = setInterval(tick, 450);
+function pollRun(runId, onRun) {
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+  const seq = ++pollSeq;
+  return new Promise((resolve, reject) => {
+    const tick = async () => {
+      if (seq !== pollSeq) {
+        const err = new Error("superseded");
+        err.superseded = true;
+        reject(err);
+        return;
+      }
+      try {
+        const run = await api(`/api/runs/${runId}`);
+        if (seq !== pollSeq) {
+          const err = new Error("superseded");
+          err.superseded = true;
+          reject(err);
+          return;
+        }
+        renderTrace(run);
+        if (onRun) onRun(run);
+        if (run.status === "running") {
+          pollTimer = setTimeout(tick, 400);
+        } else if (run.status === "succeeded" || run.status === "done") {
+          pollTimer = null;
+          const result = run.result ? { ...run.result } : {};
+          if (!result.run_id) result.run_id = run.id;
+          resolve(result);
+        } else {
+          pollTimer = null;
+          const err = new Error(run.error_message || "The run could not finish.");
+          err.code = run.error_code || "RUN_FAILED";
+          reject(err);
+        }
+      } catch (err) {
+        if (seq === pollSeq) pollTimer = null;
+        reject(err);
+      }
+    };
+    tick();
+  });
 }
-function track(runId) { if (runId) startPolling(runId); }
+function startWorkflow(path, options, onRun) {
+  return api(path, options).then((res) => {
+    if (res && res.status === "running" && res.run_id) {
+      return pollRun(res.run_id, onRun);
+    }
+    if (res && res.status === "succeeded" && res.result) {
+      return res.result;
+    }
+    return res;
+  });
+}
+function track(runId, onRun) {
+  if (!runId) return;
+  pollRun(runId, onRun).catch(() => {});
+}
 async function loadLatestRun() {
   try {
     const data = await api("/api/runs/latest");
@@ -529,6 +656,93 @@ function setProgress(index, total) {
   $("quiz-progress-label").textContent = `Question ${index + 1} of ${total}`;
   $("quiz-progress-fill").style.width = `${Math.round(100 * (index + 1) / total)}%`;
 }
+function rubricMaxPoints(q) {
+  return (q.rubric || []).reduce((sum, row) => sum + Number(row.points || 0), 0);
+}
+function renderQuizSummary(area) {
+  $("quiz-progress").classList.add("hidden");
+  const questions = quizState.questions;
+  const results = quizState.results || {};
+  const rows = questions.map((q, i) => ({ q, i, result: results[i] || null }));
+  const verified = rows.filter((row) => row.result && row.result.status === "verified");
+  const rejected = rows.filter((row) => row.result && row.result.status === "rejected");
+  const skipped = rows.filter((row) => !row.result);
+  const earned = verified.reduce((sum, row) => sum + Number(row.result.awarded || 0), 0);
+  const possible = verified.reduce((sum, row) => sum + Number(row.result.max || 0), 0);
+  const pct = possible > 0 ? Math.round((100 * earned) / possible) : null;
+
+  const done = el("div", undefined, "card quiz-window quiz-summary");
+  const doneTitle = el("div", undefined, "quiz-title");
+  doneTitle.appendChild(icon("Quiz"));
+  doneTitle.appendChild(el("span", "Quiz complete"));
+  done.appendChild(doneTitle);
+  const score = el("div", undefined, "score-hero");
+  score.appendChild(el("span", pct === null ? "Verified score" : `Verified score · ${pct}%`, "score-label"));
+  score.appendChild(el("strong", `${earned} / ${possible}`, "score-value"));
+  done.appendChild(score);
+  done.appendChild(verified.length
+    ? stamp("verified", `${verified.length} OF ${questions.length} GRADES VERIFIED`)
+    : stamp("rejected", `0 OF ${questions.length} GRADES VERIFIED`));
+  done.appendChild(el(
+    "p",
+    "Only grades confirmed by the fact-checker are saved and counted. Unverified or skipped questions are left out of this total.",
+    "grade-scope-note",
+  ));
+  if (rejected.length || skipped.length) {
+    const parts = [];
+    if (rejected.length) parts.push(`${rejected.length} not verified`);
+    if (skipped.length) parts.push(`${skipped.length} not answered`);
+    done.appendChild(el("p", parts.join(" · "), "muted"));
+  }
+  done.appendChild(el("h4", "Review each question"));
+  const review = el("div", undefined, "quiz-review");
+  for (const row of rows) {
+    const item = el("div", undefined, "quiz-review-item");
+    const head = el("div", undefined, "quiz-review-head");
+    head.appendChild(el("strong", `Q${row.i + 1} · ${row.q.topic || "Question"}`));
+    let statusText = "Not answered";
+    if (row.result && row.result.status === "verified") {
+      statusText = `${row.result.awarded} / ${row.result.max} pts · verified`;
+      head.appendChild(el("span", statusText, "review-status verified"));
+    } else if (row.result && row.result.status === "rejected") {
+      statusText = "Not saved · grade not verified";
+      head.appendChild(el("span", statusText, "review-status rejected"));
+    } else {
+      head.appendChild(el("span", statusText, "review-status"));
+    }
+    item.appendChild(head);
+    item.appendChild(el("p", row.q.prompt, "quiz-review-prompt"));
+    if (row.result && row.result.status === "verified") {
+      if (row.result.feedback) item.appendChild(el("p", row.result.feedback, "grade-line"));
+      if (row.result.missing && row.result.missing.length) {
+        item.appendChild(el("p", `Missing: ${row.result.missing.join("; ")}`, "muted"));
+      }
+    } else if (row.result && row.result.status === "rejected") {
+      const issueText = (row.result.issues || []).join("; ");
+      item.appendChild(el(
+        "p",
+        issueText
+          ? `The fact-checker could not confirm this grade (${issueText}), so it was not saved.`
+          : "The fact-checker could not confirm this grade, so it was not saved.",
+        "muted",
+      ));
+    } else {
+      item.appendChild(el("p", "You moved on without checking an answer for this question.", "muted"));
+    }
+    review.appendChild(item);
+  }
+  done.appendChild(review);
+  const retake = el("button", "Retake this quiz", "primary-btn");
+  retake.type = "button";
+  retake.addEventListener("click", () => {
+    quizState = { questions, index: 0, results: {} };
+    renderQuizCard();
+    $("quiz-area").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+  done.appendChild(retake);
+  done.appendChild(el("p", "Retaking uses the same verified questions and resets this quiz's saved score.", "muted"));
+  area.appendChild(done);
+}
 function renderQuizCard() {
   const area = $("quiz-area");
   clear(area);
@@ -538,15 +752,9 @@ function renderQuizCard() {
     return;
   }
   const { questions, index } = quizState;
+  if (!quizState.results) quizState.results = {};
   if (index >= questions.length) {
-    $("quiz-progress").classList.add("hidden");
-    const done = el("div", undefined, "card quiz-window");
-    const doneTitle = el("div", undefined, "quiz-title");
-    doneTitle.appendChild(icon("Quiz"));
-    doneTitle.appendChild(el("span", "Quiz complete"));
-    done.appendChild(doneTitle);
-    done.appendChild(el("p", "Quiz complete. Check the study plan to see how the minute allocations moved."));
-    area.appendChild(done);
+    renderQuizSummary(area);
     return;
   }
   setProgress(index, questions.length);
@@ -584,16 +792,29 @@ function renderQuizCard() {
     input.disabled = true;
     btn.textContent = "Checking…";
     loading.classList.remove("hidden");
+    const live = liveLabel(loading.querySelector(".loading-label"), "Checking your answer against the rubric");
     let saved = false;
     try {
-      const res = await api("/api/grade", {
-        method: "POST",
-        body: JSON.stringify({ question_id: q.id, answer: input.value.trim() }),
-      });
+      const res = await startWorkflow(
+        "/api/grade?async=1",
+        {
+          method: "POST",
+          body: JSON.stringify({ question_id: q.id, answer: input.value.trim() }),
+        },
+        (run) => live.update(latestRunLabel(run, "Checking your answer against the rubric")),
+      );
       track(res.run_id);
       const out = el("div", undefined, "card quiz-result");
       if (res.saved) {
         saved = true;
+        quizState.results[index] = {
+          status: "verified",
+          awarded: res.awarded_points,
+          max: res.max_points,
+          feedback: res.feedback || "",
+          missing: res.missing_points || [],
+          issues: [],
+        };
         const score = el("div", undefined, "score-hero");
         score.appendChild(el("span", "Score", "score-label"));
         score.appendChild(el("strong", `${res.awarded_points} / ${res.max_points}`, "score-value"));
@@ -618,6 +839,14 @@ function renderQuizCard() {
         }
         out.appendChild(el("p", `Plan v${res.plan_version} updated: ${res.reason_text}`, "muted"));
       } else {
+        quizState.results[index] = {
+          status: "rejected",
+          awarded: 0,
+          max: rubricMaxPoints(q),
+          feedback: "",
+          missing: [],
+          issues: res.issues || [],
+        };
         out.appendChild(stamp("rejected", "GRADE NOT VERIFIED"));
         out.appendChild(el("p", "The fact-checker could not confirm this grade, so it was not saved. Review the cited passage and try again."));
         if (res.issues && res.issues.length) {
@@ -634,8 +863,11 @@ function renderQuizCard() {
       card.appendChild(out);
       if (res.saved) await refreshState();
       next.focus();
-    } catch (_) {
+    } catch (err) {
+      if (err && !err.noticed && !err.superseded) notice(err.message || "Could not check your answer.");
     } finally {
+      live.stop();
+      loading.querySelector(".loading-label").textContent = "Checking your answer against the rubric…";
       loading.classList.add("hidden");
       if (saved) {
         btn.textContent = "Checked";
@@ -681,6 +913,25 @@ document.querySelectorAll(".mobile-tabs button").forEach((btn) => {
 $("trace-toggle").addEventListener("click", () => {
   setTraceExpanded($("trace-toggle").getAttribute("aria-expanded") !== "true");
 });
+function resetWorkViews() {
+  clearNotice();
+  quizState = null;
+  renderQuizCard();
+  clear($("ask-result"));
+  clear($("probe-result"));
+  clear($("chat-probe-status"));
+  clearTrace();
+  showFeedback("upload-feedback", "", "");
+  showFeedback("course-feedback", "", "");
+}
+async function selectCourse(courseId) {
+  await api("/api/courses/select", {
+    method: "POST",
+    body: JSON.stringify({ course_id: Number(courseId) }),
+  });
+  resetWorkViews();
+  await refreshState();
+}
 $("ask-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const question = $("question-input").value.trim();
@@ -689,132 +940,332 @@ $("ask-form").addEventListener("submit", async (ev) => {
   const loading = $("ask-loading");
   btn.disabled = true;
   loading.classList.remove("hidden");
+  const live = liveLabel(loading.querySelector(".loading-label"), "Searching your notes");
   try {
-    const res = await api("/api/ask", { method: "POST", body: JSON.stringify({ question }) });
+    const res = await startWorkflow(
+      "/api/ask?async=1",
+      { method: "POST", body: JSON.stringify({ question }) },
+      (run) => live.update(latestRunLabel(run, "Searching your notes")),
+    );
     showAnswer(res, question);
     track(res.run_id);
-  } catch (_) {
+  } catch (err) {
+    if (err && !err.noticed && !err.superseded) notice(err.message || "Could not check the answer.");
   } finally {
-    btn.disabled = false;
+    live.stop();
+    loading.querySelector(".loading-label").textContent = "ASKING NOTES…";
     loading.classList.add("hidden");
+    btn.disabled = Boolean(lastState && lastState.needs_upload);
   }
 });
 $("quiz-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
+  if (lastState && lastState.needs_upload) {
+    notice("Upload a PDF first to generate a quiz.");
+    return;
+  }
   const btn = $("quiz-btn");
   const loading = $("quiz-loading");
   btn.disabled = true;
   loading.classList.remove("hidden");
+  const live = liveLabel(loading.querySelector(".loading-label"), "Building a source-grounded quiz");
   try {
-    const res = await api("/api/quiz", {
-      method: "POST",
-      body: JSON.stringify({ count: Number($("quiz-count").value), focus_weak: $("quiz-weak").checked }),
-    });
-    quizState = { questions: res.questions, index: 0 };
-    renderQuizCard();
+    const res = await startWorkflow(
+      "/api/quiz?async=1",
+      {
+        method: "POST",
+        body: JSON.stringify({ count: Number($("quiz-count").value), focus_weak: $("quiz-weak").checked }),
+      },
+      (run) => live.update(latestRunLabel(run, "Building a source-grounded quiz")),
+    );
     track(res.run_id);
-  } catch (_) {
+    if (!res.questions || !res.questions.length) {
+      notice("No verified questions could be built from these sources. Try another PDF or the demo course.");
+      return;
+    }
+    quizState = { questions: res.questions, index: 0, results: {} };
+    renderQuizCard();
+  } catch (err) {
+    if (err && !err.noticed && !err.superseded) notice(err.message || "Could not generate a quiz.");
   } finally {
-    btn.disabled = false;
+    live.stop();
+    loading.querySelector(".loading-label").textContent = "BUILDING QUIZ…";
     loading.classList.add("hidden");
+    btn.disabled = Boolean(lastState && lastState.needs_upload);
   }
 });
-async function runProbe() {
-  const buttons = [$("probe-btn"), $("chat-probe-shortcut")];
+function renderProbeResult(box, res) {
+  clear(box);
+  const card = el("div", undefined, "card scan-result");
+  const supported = res.verdict === "supported";
+  card.appendChild(stamp(supported ? "verified" : "rejected", supported ? "VERIFIED" : "REJECTED"));
+  card.appendChild(el("p", `Claim: ${res.claim}`));
+  card.appendChild(el("p", `Verdict: ${res.verdict} — ${(res.issues || []).join("; ")}`));
+  card.appendChild(el("p", "The quote below is real; the claim contradicts it.", "muted"));
+  card.appendChild(citationButton(res.citation, 1));
+  box.appendChild(card);
+}
+function renderCachedProbeTrace(res) {
+  const supported = res.verdict === "supported";
+  renderTrace({
+    status: "succeeded",
+    events: [
+      {
+        agent: "Verifier",
+        from_agent: "Orchestrator",
+        action: "check_citation",
+        status: "ok",
+        latency_ms: null,
+        summary: "Cached demo result: quote found on the cited page.",
+      },
+      {
+        agent: "Verifier",
+        from_agent: "Orchestrator",
+        action: "integrity_probe",
+        status: supported ? "supported" : "rejected",
+        latency_ms: null,
+        summary: (res.issues || []).join("; ") || `Verdict: ${res.verdict}`,
+        details: { issues: res.issues || [] },
+      },
+    ],
+  });
+  const status = $("trace-status");
+  status.textContent = "Checked · cached demo result (same probe already passed the verifier)";
+}
+async function runProbe(options = {}) {
+  const mobile = window.matchMedia("(max-width: 1080px)").matches;
+  if (mobile) setMobileView("tools");
   const loading = $("probe-loading");
-  buttons.forEach((b) => { b.disabled = true; });
+  const buttons = [$("probe-btn"), $("chat-probe-shortcut"), $("probe-switch-demo")];
+  buttons.forEach((b) => { if (b) b.disabled = true; });
   loading.classList.remove("hidden");
   const box = $("probe-result");
   clear(box);
-  box.appendChild(loadingBar("Running the fact-checker on a deliberately false claim…"));
+  const bar = loadingBar("Starting the fact-checker on a deliberately false claim…");
+  box.appendChild(bar);
+  const chatStatus = $("chat-probe-status");
+  const started = Date.now();
+  chatStatus.textContent = "Fact-checker test started. Live progress is in Study tools.";
+  const liveMain = liveLabel(loading.querySelector(".loading-label"), "Starting the fact-checker");
+  const liveBox = liveLabel(bar.querySelector(".loading-label"), "Starting the fact-checker");
   try {
-    const res = await api("/api/probe", { method: "POST" });
-    clear(box);
-    const card = el("div", undefined, "card scan-result");
+    const res = await startWorkflow(
+      "/api/probe?async=1",
+      { method: "POST" },
+      (run) => {
+        const text = latestRunLabel(run, "Running the fact-checker on the demo claim");
+        liveMain.update(text);
+        liveBox.update(text);
+        const secs = Math.round((Date.now() - started) / 1000);
+        chatStatus.textContent = `Fact-checker running: ${text} (${secs}s)`;
+      },
+    );
+    renderProbeResult(box, res);
+    const secs = ((Date.now() - started) / 1000).toFixed(1);
     const supported = res.verdict === "supported";
-    card.appendChild(stamp(supported ? "verified" : "rejected", supported ? "VERIFIED" : "REJECTED"));
-    card.appendChild(el("p", `Claim: ${res.claim}`));
-    card.appendChild(el("p", `Verdict: ${res.verdict} — ${(res.issues || []).join("; ")}`));
-    card.appendChild(el("p", "The quote below is real; the claim contradicts it.", "muted"));
-    card.appendChild(citationButton(res.citation, 1));
-    box.appendChild(card);
-    track(res.run_id);
-    if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("tools");
-  } catch (_) {
+    chatStatus.textContent = `Fact-checker finished in ${secs}s: ${supported ? "supported" : "REJECTED"}. Result is in Study tools.`;
+    if (res.run_id) {
+      track(res.run_id);
+    } else if (res.cached) {
+      renderCachedProbeTrace(res);
+    }
+    if (window.matchMedia("(max-width: 1080px)").matches) {
+      setMobileView("tools");
+    } else if (options.fromChat) {
+      box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  } catch (err) {
     clear(box);
+    const message = err && err.message ? err.message : "The fact-checker could not finish.";
+    if (err && !err.noticed && !err.superseded) notice(message);
+    if (err && !err.superseded) {
+      box.appendChild(el("p", `Fact-checker test did not finish: ${message}`, "muted"));
+      chatStatus.textContent = "Fact-checker test did not finish. Try again when the server is awake.";
+    }
   } finally {
-    buttons.forEach((b) => { b.disabled = false; });
+    liveMain.stop();
+    liveBox.stop();
+    loading.querySelector(".loading-label").textContent = "SCANNING…";
     loading.classList.add("hidden");
+    const allowed = Boolean(lastState && lastState.probe);
+    $("probe-btn").disabled = !allowed;
+    $("chat-probe-shortcut").disabled = !allowed;
+    $("probe-switch-demo").disabled = allowed;
   }
 }
-$("probe-btn").addEventListener("click", runProbe);
-$("chat-probe-shortcut").addEventListener("click", runProbe);
+$("probe-btn").addEventListener("click", () => runProbe());
+$("chat-probe-shortcut").addEventListener("click", () => runProbe({ fromChat: true }));
+$("probe-switch-demo").addEventListener("click", async () => {
+  const demo = ((lastState && lastState.courses) || []).find((c) => c.is_demo);
+  if (!demo) {
+    notice("The demo course is not available. Try resetting the demo.");
+    return;
+  }
+  try {
+    await selectCourse(demo.id);
+    await runProbe();
+  } catch (err) {
+    if (err && !err.noticed && !err.superseded) notice(err.message || "Could not switch to the demo course.");
+  }
+});
+$("upload-file").addEventListener("change", () => {
+  const file = $("upload-file").files[0];
+  const limits = (lastState && lastState.limits) || {};
+  const maxMb = Math.max(1, Math.round((limits.max_upload_bytes || 10485760) / 1048576));
+  showFeedback("upload-feedback", "", "");
+  if (!file) {
+    $("upload-file-name").textContent = `Choose a text-based PDF up to ${maxMb} MB.`;
+    return;
+  }
+  const sizeMb = Math.max(0.1, file.size / 1048576).toFixed(1);
+  $("upload-file-name").textContent = `${file.name} · ${sizeMb} MB`;
+});
 $("upload-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   const file = $("upload-file").files[0];
-  if (!file) return;
+  if (!file) {
+    showFeedback("upload-feedback", "Choose a PDF file first.", "error");
+    return;
+  }
+  if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") {
+    showFeedback("upload-feedback", "That file is not a PDF. Choose a .pdf file export from your notes or slides.", "error");
+    return;
+  }
+  const limits = (lastState && lastState.limits) || {};
+  const maxBytes = limits.max_upload_bytes || 10485760;
+  const maxMb = Math.max(1, Math.round(maxBytes / 1048576));
+  if (file.size > maxBytes) {
+    showFeedback("upload-feedback", `That PDF is larger than the ${maxMb} MB upload limit. Split it into smaller files.`, "error");
+    return;
+  }
   const fd = new FormData();
   fd.append("file", file);
-  const btn = ev.target.querySelector("button[type=submit]");
+  const btn = $("upload-submit");
   const loading = $("upload-loading");
   btn.disabled = true;
+  btn.textContent = "Uploading…";
   loading.classList.remove("hidden");
+  showFeedback("upload-feedback", "Uploading the PDF and checking your course summary…", "info");
+  const live = liveLabel(loading.querySelector(".loading-label"), "Reading and indexing your PDF");
   try {
     const res = await fetch("/api/upload", { method: "POST", body: fd, credentials: "same-origin" });
-    const data = await res.json();
-    if (!res.ok) { notice(data.error.message); return; }
+    const data = await res.json().catch(() => ({
+      error: { message: "Upload failed. Try a smaller text-based PDF." },
+    }));
+    if (!res.ok) {
+      const message = (data.error && data.error.message) || `Upload failed (${res.status}).`;
+      notice(message);
+      showFeedback("upload-feedback", message, "error");
+      return;
+    }
+    clearNotice();
     $("upload-file").value = "";
+    $("upload-file-name").textContent = `Choose a text-based PDF up to ${maxMb} MB.`;
     quizState = null;
     renderQuizCard();
     clearTrace();
+    const created = data.created_course ? " Created a new course for it." : "";
+    const pages = `${data.page_count} page${data.page_count === 1 ? "" : "s"}`;
+    const summaryNote = data.summary_verified
+      ? "Verified course summary is ready."
+      : "Uploaded, but a verified summary is not available yet — chat, quizzes and the study plan are ready.";
+    showFeedback("upload-feedback", `Added “${data.title}” (${pages}).${created} ${summaryNote}`, "ok");
     await refreshState();
-  } catch (err) { notice(String(err)); }
-  finally {
-    btn.disabled = false;
+    if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("chat");
+  } catch (err) {
+    const message = "Upload failed. Check your connection and try again.";
+    notice(message);
+    showFeedback("upload-feedback", message, "error");
+  } finally {
+    live.stop();
+    loading.querySelector(".loading-label").textContent = "UPLOADING PDF…";
     loading.classList.add("hidden");
+    btn.disabled = false;
+    btn.textContent = "Upload PDF";
   }
 });
 $("course-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
+  const title = $("course-title-input").value.trim();
+  if (!title) {
+    showFeedback("course-feedback", "Enter a course title first.", "error");
+    return;
+  }
+  const btn = $("course-submit");
+  btn.disabled = true;
+  btn.textContent = "Creating…";
+  showFeedback("course-feedback", "Creating your course…", "info");
   try {
-    await api("/api/courses", {
+    const created = await api("/api/courses", {
       method: "POST",
-      body: JSON.stringify({ title: $("course-title-input").value.trim(), exam_date: $("exam-date-input").value || null }),
+      body: JSON.stringify({
+        title,
+        exam_date: $("exam-date-input").value || null,
+      }),
     });
     $("course-title-input").value = "";
     $("exam-date-input").value = "";
-    quizState = null;
-    renderQuizCard();
-    clear($("ask-result"));
-    clear($("probe-result"));
-    clearTrace();
+    resetWorkViews();
     await refreshState();
-  } catch (_) {}
+    showFeedback(
+      "course-feedback",
+      `Created “${created.title}”. Upload a PDF in Sources to add material and unlock chat, quizzes and your study guide.`,
+      "ok",
+    );
+    $("upload-file").focus();
+  } catch (err) {
+    const message = err && err.message ? err.message : "Could not create the course.";
+    showFeedback("course-feedback", message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Create course";
+  }
 });
 $("course-select").addEventListener("change", async (ev) => {
   const courseId = Number(ev.target.value);
   if (!courseId) return;
   try {
-    await api("/api/courses/select", { method: "POST", body: JSON.stringify({ course_id: courseId }) });
-    quizState = null;
-    renderQuizCard();
-    clear($("ask-result"));
-    clear($("probe-result"));
-    clearTrace();
-    await refreshState();
-  } catch (_) {}
+    await selectCourse(courseId);
+  } catch (err) {
+    if (err && !err.noticed) notice(err.message || "Could not switch courses.");
+  }
 });
 $("reset-btn").addEventListener("click", async () => {
   try {
     await api("/api/reset", { method: "POST" });
-    quizState = null;
-    renderQuizCard();
-    clear($("ask-result"));
-    clear($("probe-result"));
-    clearTrace();
+    resetWorkViews();
     await refreshState();
-  } catch (_) {}
+  } catch (err) {
+    if (err && !err.noticed) notice(err.message || "Could not reset the demo.");
+  }
 });
+$("needs-upload-btn").addEventListener("click", () => {
+  if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("sources");
+  $("upload-form").scrollIntoView({ block: "center", behavior: "smooth" });
+  $("upload-file").focus();
+});
+$("needs-demo-btn").addEventListener("click", async () => {
+  const demo = ((lastState && lastState.courses) || []).find((c) => c.is_demo);
+  if (!demo) {
+    notice("The demo course is not available. Try Reset demo in Sources.");
+    return;
+  }
+  try {
+    await selectCourse(demo.id);
+    if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("chat");
+  } catch (err) {
+    if (err && !err.noticed) notice(err.message || "Could not switch to the demo course.");
+  }
+});
+for (const id of ["source-guide-link", "guide-download"]) {
+  $(id).addEventListener("click", (ev) => {
+    if (lastState && lastState.needs_upload) {
+      ev.preventDefault();
+      notice("Upload a PDF first so there is verified material to put in your study guide.");
+    }
+  });
+}
+$("notice").addEventListener("click", clearNotice);
 $("close-modal").addEventListener("click", () => $("source-modal").close());
 $("source-modal").addEventListener("click", (ev) => {
   if (ev.target === $("source-modal")) $("source-modal").close();

@@ -18,13 +18,18 @@ def draft_questions(
     source_context: str,
     count: int,
     focus_weak: bool = False,
+    weak_topics: list[str] | None = None,
 ) -> list[QuestionDraft]:
+    weak_line = f"WEAK TOPICS: {json.dumps(weak_topics or [])}\n" if focus_weak else ""
     user = (
         f"TOPICS: {json.dumps(topics)}\n"
         f"FOCUS WEAK TOPICS: {'yes' if focus_weak else 'no'}\n"
+        f"{weak_line}"
         f"COUNT: {count}\nSOURCES:\n{source_context}"
     )
-    result = llm.generate_structured("quiz_draft", SYSTEM_QUIZ_DRAFT, user, QuestionBatch)
+    result = llm.generate_structured(
+        "quiz_draft", SYSTEM_QUIZ_DRAFT, user, QuestionBatch, max_output_tokens=2048
+    )
     return result.parsed.questions[:count]
 
 
@@ -54,7 +59,9 @@ def grade_answer(
         f"QUESTION: {question.model_dump_json()}\n"
         f"STUDENT ANSWER: {student_answer}\nSOURCES:\n{source_context}"
     )
-    result = llm.generate_structured("grade", SYSTEM_GRADE, user, GradeDraft)
+    result = llm.generate_structured(
+        "grade", SYSTEM_GRADE, user, GradeDraft, max_output_tokens=1024
+    )
     return result.parsed
 
 
@@ -71,5 +78,7 @@ def repair_grade(
         f"STUDENT ANSWER: {student_answer}\nGRADE: {grade.model_dump_json()}\n"
         f"SOURCES:\n{source_context}"
     )
-    result = llm.generate_structured("grade_repair", SYSTEM_GRADE_REPAIR, user, GradeDraft)
+    result = llm.generate_structured(
+        "grade_repair", SYSTEM_GRADE_REPAIR, user, GradeDraft, max_output_tokens=1024
+    )
     return result.parsed

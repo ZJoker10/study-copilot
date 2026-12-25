@@ -94,29 +94,42 @@
       </div>
       <div class="pane-body">
         <div class="source-head">
-          <label for="course-select" class="sr-only">Active course</label>
-          <select id="course-select" class="course-select" aria-label="Active course"></select>
+          <label for="course-select" class="field-label">Active course</label>
+          <select id="course-select" class="course-select"></select>
           <p id="course-title" class="course-title">Loading course…</p>
           <p id="exam-date" class="muted"></p>
+          <a id="source-guide-link" class="secondary-btn btn-link small-btn" href="/api/export/study-guide.pdf" download>Download study guide PDF</a>
         </div>
-        <h3>Lectures and PDFs</h3>
+        <p class="demo-note">Free demo server: courses and uploads are kept only while the server stays awake; they reset when it sleeps or redeploys.</p>
+
+        <h3>Sources</h3>
         <div id="document-list" class="doc-list"></div>
 
-        <form id="upload-form" class="desk-form">
-          <label for="upload-file">Add a PDF to this course</label>
-          <input id="upload-file" name="file" type="file" accept="application/pdf" required>
-          <button type="submit" class="primary-btn">Upload PDF</button>
-          <p class="muted">Uploading while the demo is active starts your own course and leaves the demo untouched.</p>
+        <form id="upload-form" class="desk-form upload-form">
+          <div class="form-head">
+            <label for="upload-file">Upload a PDF</label>
+            <span id="upload-target-hint" class="form-hint">Adds to the active course</span>
+          </div>
+          <div class="upload-drop">
+            <input id="upload-file" name="file" type="file" accept="application/pdf,.pdf" required>
+            <p id="upload-file-name" class="file-name muted">Choose a text-based PDF up to 10 MB.</p>
+          </div>
+          <button id="upload-submit" type="submit" class="primary-btn">Upload PDF</button>
+          <p id="upload-help" class="muted">Uploading while the demo is active starts your own course and leaves the demo untouched.</p>
+          <p id="upload-feedback" class="form-feedback hidden" role="status" aria-live="polite"></p>
         </form>
         <div id="upload-loading" class="retro-loading hidden" role="status" aria-live="polite">
           <span class="loading-label">UPLOADING PDF…</span>
           <div class="loading-track"><div class="loading-fill"></div></div>
         </div>
-        <form id="course-form" class="desk-form">
+
+        <form id="course-form" class="desk-form new-course-form">
           <label for="course-title-input">Start a new course</label>
-          <input id="course-title-input" type="text" placeholder="Course title" required>
-          <input id="exam-date-input" type="date" aria-label="Exam date">
-          <button type="submit" class="secondary-btn">Create course</button>
+          <input id="course-title-input" type="text" maxlength="120" placeholder="Course title (e.g. Biology 101)" required>
+          <label for="exam-date-input" class="field-label">Exam date (optional)</label>
+          <input id="exam-date-input" type="date">
+          <button id="course-submit" type="submit" class="secondary-btn">Create course</button>
+          <p id="course-feedback" class="form-feedback hidden" role="status" aria-live="polite"></p>
         </form>
         <button id="reset-btn" type="button" class="ghost-btn full">Reset demo</button>
       </div>
@@ -130,7 +143,11 @@
       <div id="chat-scroll" class="chat-scroll">
         <div id="needs-upload" class="needs-upload hidden" role="status">
           <strong>Upload a PDF to start this course.</strong>
-          <p>This course has no material yet. Add a PDF in Sources (or switch to the demo course) to unlock the chat, quiz and plan.</p>
+          <p>This course has no material yet. Add a PDF to unlock verified chat, quizzes, a study plan and a downloadable study guide.</p>
+          <div class="needs-actions">
+            <button id="needs-upload-btn" type="button" class="primary-btn">Choose a PDF</button>
+            <button id="needs-demo-btn" type="button" class="secondary-btn">Use the demo course</button>
+          </div>
         </div>
         <div id="course-summary" class="summary-card hidden" aria-live="polite"></div>
         <div id="suggested-wrap" class="suggested-wrap">
@@ -142,6 +159,7 @@
           <div>
             <strong>See the fact-checker reject a false claim</strong>
             <p class="muted">Runs a deliberately false claim with a real quote through the same verifier.</p>
+            <p id="chat-probe-status" class="shortcut-status" role="status" aria-live="polite"></p>
           </div>
           <button id="chat-probe-shortcut" type="button" class="secondary-btn">Test the fact-checker</button>
         </div>
@@ -150,7 +168,7 @@
         <label for="question-input" class="sr-only">Your question</label>
         <textarea id="question-input" rows="3" maxlength="500" placeholder="Ask about your notes…" required></textarea>
         <div class="composer-row">
-          <span class="composer-note">Answers quote your PDFs. Free tier can take 20–30 seconds when busy.</span>
+          <span class="composer-note">Answers quote your PDFs. Progress and checks update live; free tier can take 20–40 seconds when busy.</span>
           <button id="ask-btn" type="submit" class="primary-btn">Ask my notes</button>
         </div>
       </form>
@@ -166,11 +184,21 @@
         <h2>Study tools</h2>
       </div>
       <div class="pane-body tools-scroll">
+        <section class="tool-card guide-card" aria-label="Study guide PDF">
+          <div class="tool-head">
+            <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-file"/></svg>
+            <h3>Study guide PDF</h3>
+          </div>
+          <p id="guide-hint" class="section-hint">Download a printable summary with verified quotes, key points, your plan and practice questions.</p>
+          <a id="guide-download" class="primary-btn btn-link" href="/api/export/study-guide.pdf" download>Download summary PDF</a>
+        </section>
+
         <section class="tool-card" aria-label="Quiz">
           <div class="tool-head">
             <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-quiz"/></svg>
             <h3>Quiz</h3>
           </div>
+          <p class="section-hint">Short-answer questions from your PDFs. Every grade is checked against the rubric before it is saved.</p>
           <form id="quiz-form" class="desk-form inline-form">
             <label for="quiz-count">Questions</label>
             <input id="quiz-count" type="number" min="2" max="6" value="4">
@@ -207,8 +235,11 @@
           </div>
           <h4>Test the fact-checker</h4>
           <p class="section-hint">Send a deliberately false claim with a real quote through the verifier to see it catch the contradiction.</p>
-          <p class="load-note">First load may take about a minute on the free tier.</p>
+          <p class="load-note">Usually a few seconds after the server is awake; live progress appears below and in How this was checked.</p>
           <p id="probe-hint" class="muted"></p>
+          <div id="probe-switch-wrap" class="hidden">
+            <button id="probe-switch-demo" type="button" class="secondary-btn">Switch to demo course and test</button>
+          </div>
           <button id="probe-btn" type="button" class="primary-btn">Test the fact-checker</button>
           <div id="probe-loading" class="retro-loading hidden" role="status" aria-live="polite">
             <span class="loading-label">SCANNING…</span>

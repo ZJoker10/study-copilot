@@ -6,6 +6,7 @@ import re
 import secrets
 import time
 from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable
@@ -15,6 +16,7 @@ from app.agents import quiz as quiz_agent
 from app.config import Settings
 from app.contracts import Citation, GroundedAnswer, QuestionDraft, RubricCriterion, UploadOverview
 from app.db import Database
+from app.export import build_study_guide_pdf
 from app.llm.base import (
     BaseLLM,
     LLMError,
@@ -198,6 +200,7 @@ class Service:
         self._runs: dict[str, deque[float]] = defaultdict(deque)
         self._uploads: dict[str, deque[float]] = defaultdict(deque)
         self._demo_cache: dict[tuple, dict[str, Any]] = {}
+        self._executor: ThreadPoolExecutor | None = None
         self._ensure_demo_documents()
 
     # ---- Rate limits ---------------------------------------------------------
@@ -358,6 +361,16 @@ class Service:
             conn.close()
 
     def create_course(self, workspace_id: int, title: str, exam_date: str | None) -> int:
+        if exam_date is not None:
+            exam_date = str(exam_date).strip() or None
+        if exam_date:
+            try:
+                parsed_exam = date.fromisoformat(exam_date[:10])
+            except ValueError as exc:
+                raise AppError(
+                    400, "BAD_EXAM_DATE", "Exam date must use the YYYY-MM-DD format."
+                ) from exc
+            exam_date = parsed_exam.isoformat()
         conn = self.db.connect()
         try:
             conn.execute("BEGIN IMMEDIATE")
@@ -542,6 +555,11 @@ class Service:
                 "active_course_id": course_id,
                 "needs_upload": not docs,
                 "probe": self.demo_bundle()["probe"] if course["is_demo"] and self.demo_bundle() else None,
+                "limits": {
+                    "max_upload_bytes": self.settings.MAX_UPLOAD_BYTES,
+                    "max_pdf_pages": self.settings.MAX_PDF_PAGES,
+                    "max_docs_per_course": self.settings.MAX_DOCS_PER_COURSE,
+                },
             }
         finally:
             conn.close()
@@ -566,14 +584,31 @@ class Service:
         self, run_id: str, seq: int, agent: str, from_agent: str | None,
         action: str, status: str, latency_ms: float | None,
         summary: str, details: dict[str, Any] | None = None,
-    ) -> None:
+    ) -> int:
         conn = self.db.connect()
         try:
-            conn.execute(
+            cur = conn.execute(
                 "INSERT INTO trace_events (run_id, seq, agent, from_agent, action, status, "
                 "latency_ms, summary, details_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (run_id, seq, agent, from_agent, action, status, latency_ms, summary,
                  json.dumps(details) if details is not None else None, self.db.utcnow()),
+            )
+            conn.commit()
+            return int(cur.lastrowid)
+        finally:
+            conn.close()
+
+    def _update_trace(
+        self, event_id: int, status: str, latency_ms: float | None,
+        summary: str, details: dict[str, Any] | None = None,
+    ) -> None:
+        conn = self.db.connect()
+        try:
+            conn.execute(
+                "UPDATE trace_events SET status = ?, latency_ms = ?, summary = ?, "
+                "details_json = ? WHERE id = ?",
+                (status, latency_ms, summary,
+                 json.dumps(details) if details is not None else None, event_id),
             )
             conn.commit()
         finally:
@@ -649,22 +684,103 @@ class Service:
             "text": row["text"],
         }
 
+    def _get_executor(self) -> ThreadPoolExecutor:
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(
+                max_workers=max(1, self.settings.MAX_WORKERS),
+                thread_name_prefix="sc-run",
+            )
+        return self._executor
+
+    @staticmethod
+    def _demo_cache_key(cache_key: tuple, course_id: int) -> tuple:
+        """Share demo results across workspaces: cloned demo courses are identical."""
+        if len(cache_key) > 1 and cache_key[1] == course_id:
+            return (cache_key[0], "demo", *cache_key[2:])
+        return cache_key
+
+    def study_guide_data(self, workspace_id: int) -> dict[str, Any]:
+        state_data = self.state(workspace_id)
+        course_id = state_data["course"]["id"]
+        documents: list[dict[str, Any]] = []
+        labels: dict[str, str] = {}
+        for doc in state_data["documents"]:
+            label = document_display_label(doc["title"], doc["filename"], bool(doc["is_demo"]))
+            labels[doc["id"]] = label
+            documents.append({**doc, "label": label})
+        conn = self.db.connect()
+        try:
+            rows = conn.execute(
+                "SELECT p.document_id, p.page_number, p.text FROM pages p "
+                "JOIN course_documents cd ON cd.document_id = p.document_id "
+                "WHERE cd.course_id = ? ORDER BY p.document_id, p.page_number",
+                (course_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+        pages = [
+            {
+                "doc_id": row["document_id"],
+                "page": int(row["page_number"]),
+                "text": row["text"],
+                "label": labels.get(row["document_id"], row["document_id"]),
+            }
+            for row in rows
+        ]
+        return {**state_data, "documents": documents, "pages": pages}
+
+    def study_guide_pdf(self, workspace_id: int) -> tuple[str, bytes]:
+        data = self.study_guide_data(workspace_id)
+        title = str(data["course"].get("title") or "course")
+        slug = re.sub(r"[^a-z0-9]+", "-", title.casefold()).strip("-")[:50] or "course"
+        return f"study-guide-{slug}.pdf", build_study_guide_pdf(data)
+
     def _execute(
         self, workspace_id: int, course_id: int, kind: str,
-        work: Callable[[str, Callable], dict[str, Any]],
+        work: Callable[..., dict[str, Any]],
         cache_key: tuple | None = None,
+        async_mode: bool = False,
     ) -> dict[str, Any]:
         is_demo = course_id in self._demo_course_ids()
         effective_key = (
-            (cache_key, self._doc_signature(course_id))
+            (self._demo_cache_key(cache_key, course_id), self._doc_signature(course_id))
             if cache_key and is_demo
             else None
         )
         if effective_key and effective_key in self._demo_cache:
             cached = dict(self._demo_cache[effective_key])
             cached["cached"] = True
+            if async_mode:
+                return {"status": "succeeded", "run_id": None, "result": cached}
             return cached
-        run_id = self._new_run(workspace_id, course_id, kind)
+        if async_mode:
+            run_id = self._new_run(workspace_id, course_id, kind)
+            self._get_executor().submit(
+                self._async_job, run_id, workspace_id, course_id, kind, work, effective_key
+            )
+            return {"status": "running", "run_id": run_id}
+        return self._run_execute(
+            None, workspace_id, course_id, kind, work, effective_key
+        )
+
+    def _async_job(
+        self, run_id: str, workspace_id: int, course_id: int, kind: str,
+        work: Callable[[str, Callable], dict[str, Any]],
+        effective_key: tuple | None,
+    ) -> None:
+        try:
+            self._run_execute(run_id, workspace_id, course_id, kind, work, effective_key)
+        except Exception:
+            # The failure is already persisted on the run record for the client to read.
+            pass
+
+    def _run_execute(
+        self, run_id: str | None, workspace_id: int, course_id: int, kind: str,
+        work: Callable[[str, Callable], dict[str, Any]],
+        effective_key: tuple | None,
+    ) -> dict[str, Any]:
+        if run_id is None:
+            run_id = self._new_run(workspace_id, course_id, kind)
         seq = 0
         doc_labels = self._document_labels(course_id)
 
@@ -680,12 +796,19 @@ class Service:
             return value
 
         def emit(agent: str, from_agent: str | None, action: str, status: str,
-                 latency_ms: float | None, summary: str, details: dict | None = None) -> None:
+                 latency_ms: float | None, summary: str, details: dict | None = None) -> int:
             nonlocal seq
             seq += 1
-            self._trace(
+            return self._trace(
                 run_id, seq, agent, from_agent, action, status, latency_ms,
                 humanize(summary), humanize(details) if details is not None else None,
+            )
+
+        def finish_event(event_id: int, status: str, latency_ms: float | None,
+                         summary: str, details: dict | None = None) -> None:
+            self._update_trace(
+                event_id, status, latency_ms, humanize(summary),
+                humanize(details) if details is not None else None,
             )
 
         try:
@@ -693,7 +816,7 @@ class Service:
                 raise _friendly_llm_error(
                     LLMUnavailable("LLM_PROVIDER has no API key configured.")
                 )
-            result = work(run_id, emit)
+            result = work(run_id, emit, finish_event)
             if isinstance(result, dict) and isinstance(result.get("issues"), list):
                 result["issues"] = humanize(result["issues"])
             result["run_id"] = run_id
@@ -857,6 +980,54 @@ class Service:
             "verified": True,
         }
 
+    @staticmethod
+    def _summary_sentences(page_text: str) -> list[str]:
+        candidates: list[str] = []
+        for raw in re.split(r"(?<=[.!?])\s+|\n+", page_text or ""):
+            sentence = " ".join(raw.split()).strip()
+            if 35 <= len(sentence) <= 260:
+                candidates.append(sentence)
+        return candidates
+
+    def _fallback_summary(self, course_id: int) -> tuple[str, list[Citation]] | None:
+        """Extract a deterministic verified summary when the LLM overview is unavailable."""
+        conn = self.db.connect()
+        try:
+            rows = conn.execute(
+                "SELECT p.document_id, p.page_number, p.text FROM pages p "
+                "JOIN course_documents cd ON cd.document_id = p.document_id "
+                "WHERE cd.course_id = ? ORDER BY p.document_id, p.page_number",
+                (course_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+        sentences: list[str] = []
+        citations: list[Citation] = []
+        seen: set[str] = set()
+        for row in rows:
+            for sentence in self._summary_sentences(row["text"]):
+                key = sentence.casefold()
+                if key in seen:
+                    continue
+                seen.add(key)
+                sentences.append(sentence)
+                citations.append(Citation(
+                    doc_id=row["document_id"],
+                    page=int(row["page_number"]),
+                    quote=sentence,
+                ))
+                break
+            if len(sentences) >= 2:
+                break
+        if not sentences:
+            return None
+        text = "Key points: " + " ".join(sentences)
+        if len(text) > 600:
+            text = text[:597].rstrip() + "..."
+        if len(text) < 15:
+            return None
+        return text, citations
+
     def _generate_overview(
         self, filename: str, course_id: int, new_doc_id: str, new_pages: list[str]
     ) -> UploadOverview | None:
@@ -927,16 +1098,19 @@ class Service:
 
     # ---- Workflows -----------------------------------------------------------
 
-    def ask(self, workspace_id: int, question: str) -> dict[str, Any]:
+    def ask(
+        self, workspace_id: int, question: str, async_mode: bool = False
+    ) -> dict[str, Any]:
         course_id = self.default_course(workspace_id)
         self._require_documents(course_id)
         cache_key = ("ask", course_id, retrieval.normalize_text(question))
 
-        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+        def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
             t0 = time.monotonic()
             chunks, context = self._evidence(course_id, question)
             emit("Retrieval", "Orchestrator", "fts5_search", "ok",
-                 (time.monotonic() - t0) * 1000, f"{len(chunks)} chunks", {"sources": [c["doc_id"] for c in chunks]})
+                 (time.monotonic() - t0) * 1000, f"{len(chunks)} chunks",
+                 {"sources": [c["doc_id"] for c in chunks]})
             if not context:
                 return {
                     "answerable": False,
@@ -948,20 +1122,48 @@ class Service:
                 }
             pages_to_read = self._pages_to_read(chunks)
             t1 = time.monotonic()
-            answer = retrieval.draft_answer(self.llm, question, context)
-            emit("Retrieval", "Retrieval", "draft_answer", "ok", (time.monotonic() - t1) * 1000, "answer generated")
+            event = emit("Retrieval", "Retrieval", "draft_answer", "running", None,
+                         "writing a source-grounded answer")
+            try:
+                answer = retrieval.draft_answer(self.llm, question, context)
+            except Exception:
+                finish(event, "failed", (time.monotonic() - t1) * 1000,
+                       "answer generation failed")
+                raise
+            finish(event, "ok", (time.monotonic() - t1) * 1000, "answer generated")
             t2 = time.monotonic()
-            ok, issues = verifier.verify_answer(self.db, self.llm, answer, context)
-            emit("Verifier", "Retrieval", "verify_answer", "ok" if ok else "rejected",
-                 (time.monotonic() - t2) * 1000, "; ".join(issues) if issues else "supported", {"issues": issues})
+            event = emit("Verifier", "Retrieval", "verify_answer", "running", None,
+                         "checking quotes and claim")
+            try:
+                ok, issues = verifier.verify_answer(self.db, self.llm, answer, context)
+            except Exception:
+                finish(event, "failed", (time.monotonic() - t2) * 1000,
+                       "verification failed to run")
+                raise
+            finish(event, "ok" if ok else "rejected", (time.monotonic() - t2) * 1000,
+                   "; ".join(issues) if issues else "supported", {"issues": issues})
             if not ok and self.settings.VERIFY_MAX_ATTEMPTS >= 2:
                 t3 = time.monotonic()
-                repaired = retrieval.repair_answer(self.llm, question, issues, context)
-                emit("Retrieval", "Verifier", "repair_answer", "ok", (time.monotonic() - t3) * 1000, "repair attempted")
+                event = emit("Retrieval", "Verifier", "repair_answer", "running", None,
+                             "repairing the answer from your sources")
+                try:
+                    repaired = retrieval.repair_answer(self.llm, question, issues, context)
+                except Exception:
+                    finish(event, "failed", (time.monotonic() - t3) * 1000,
+                           "repair failed")
+                    raise
+                finish(event, "ok", (time.monotonic() - t3) * 1000, "repair attempted")
                 t4 = time.monotonic()
-                ok2, issues2 = verifier.verify_answer(self.db, self.llm, repaired, context)
-                emit("Verifier", "Retrieval", "verify_answer", "ok" if ok2 else "rejected",
-                     (time.monotonic() - t4) * 1000, "; ".join(issues2) if issues2 else "supported", {"issues": issues2})
+                event = emit("Verifier", "Retrieval", "verify_answer", "running", None,
+                             "re-checking the repaired answer")
+                try:
+                    ok2, issues2 = verifier.verify_answer(self.db, self.llm, repaired, context)
+                except Exception:
+                    finish(event, "failed", (time.monotonic() - t4) * 1000,
+                           "verification failed to run")
+                    raise
+                finish(event, "ok" if ok2 else "rejected", (time.monotonic() - t4) * 1000,
+                       "; ".join(issues2) if issues2 else "supported", {"issues": issues2})
                 if ok2:
                     answer = repaired
                 else:
@@ -998,39 +1200,74 @@ class Service:
                 "citations": [c.model_dump() for c in answer.citations],
             }
 
-        return self._execute(workspace_id, course_id, "ask", work, cache_key)
+        return self._execute(
+            workspace_id, course_id, "ask", work, cache_key, async_mode=async_mode
+        )
 
-    def quiz(self, workspace_id: int, count: int | None = None, focus_weak: bool = False) -> dict[str, Any]:
+    def quiz(
+        self, workspace_id: int, count: int | None = None, focus_weak: bool = False,
+        async_mode: bool = False,
+    ) -> dict[str, Any]:
         course_id = self.default_course(workspace_id)
         self._require_documents(course_id)
         count = min(6, max(self.settings.QUIZ_MIN_QUESTIONS, count or self.settings.QUIZ_DEFAULT_QUESTIONS))
         cache_key = ("quiz", course_id, count, focus_weak)
 
-        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+        def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
             conn = self.db.connect()
             try:
                 topic_rows = conn.execute(
-                    "SELECT id, name FROM topics WHERE course_id = ? ORDER BY position", (course_id,)
+                    "SELECT t.id, t.name, COALESCE(m.points_earned, 0) AS earned, "
+                    "COALESCE(m.points_possible, 0) AS possible FROM topics t "
+                    "LEFT JOIN mastery m ON m.course_id = t.course_id AND m.topic = t.id "
+                    "WHERE t.course_id = ? ORDER BY t.position", (course_id,)
                 ).fetchall()
                 topics = [r["name"] for r in topic_rows]
                 topic_ids = {r["name"].casefold(): r["id"] for r in topic_rows}
+                weak_topics = [
+                    r["name"] for r in topic_rows
+                    if r["possible"] > 0 and r["earned"] / r["possible"] < 0.7
+                ]
             finally:
                 conn.close()
             if not topics:
                 raise AppError(400, "NO_TOPICS", "No topics could be derived from this course's PDFs.")
-            chunks, context = self._evidence(course_id, " ".join(topics))
+            query_topics = weak_topics if focus_weak and weak_topics else topics
+            chunks, context = self._evidence(
+                course_id, " ".join(query_topics) + " " + " ".join(topics)
+            )
             if not chunks:
                 chunks, context = self._course_context(course_id)
             emit("Retrieval", "Orchestrator", "fts5_search", "ok", 0.0, f"{len(chunks)} chunks")
             if not context:
                 raise AppError(400, "NO_EVIDENCE", "Upload a PDF or restore the demo course first.")
             t1 = time.monotonic()
-            drafts = quiz_agent.draft_questions(self.llm, topics, context, count, focus_weak)
-            emit("Quiz", "Retrieval", "draft_questions", "ok", (time.monotonic() - t1) * 1000, f"{len(drafts)} drafts")
+            event = emit(
+                "Quiz", "Retrieval", "draft_questions", "running", None,
+                "drafting quiz questions from your sources",
+            )
+            try:
+                drafts = quiz_agent.draft_questions(
+                    self.llm, topics, context, count, focus_weak,
+                    weak_topics=weak_topics,
+                )
+            except Exception:
+                finish(event, "failed", (time.monotonic() - t1) * 1000,
+                       "quiz drafting failed")
+                raise
+            finish(event, "ok", (time.monotonic() - t1) * 1000, f"{len(drafts)} drafts")
             t2 = time.monotonic()
-            rejected = verifier.verify_questions_batch(self.db, self.llm, drafts, context)
-            emit("Verifier", "Quiz", "verify_questions", "ok" if not rejected else "partial",
-                 (time.monotonic() - t2) * 1000, f"{len(rejected)} rejected", {"rejected": {str(k): v for k, v in rejected.items()}})
+            event = emit("Verifier", "Quiz", "verify_questions", "running", None,
+                         "checking each question against the cited pages")
+            try:
+                rejected = verifier.verify_questions_batch(self.db, self.llm, drafts, context)
+            except Exception:
+                finish(event, "failed", (time.monotonic() - t2) * 1000,
+                       "question verification failed")
+                raise
+            finish(event, "ok" if not rejected else "partial",
+                   (time.monotonic() - t2) * 1000, f"{len(rejected)} rejected",
+                   {"rejected": {str(k): v for k, v in rejected.items()}})
             accepted = [d for i, d in enumerate(drafts) if i not in rejected]
             # One repair attempt max for rejected drafts
             for idx, issues in list(rejected.items())[: self.settings.VERIFY_MAX_ATTEMPTS - 1]:
@@ -1084,9 +1321,14 @@ class Service:
                 "dropped": len(rejected),
             }
 
-        return self._execute(workspace_id, course_id, "quiz", work, cache_key)
+        return self._execute(
+            workspace_id, course_id, "quiz", work, cache_key, async_mode=async_mode
+        )
 
-    def grade(self, workspace_id: int, question_id: int, student_answer: str) -> dict[str, Any]:
+    def grade(
+        self, workspace_id: int, question_id: int, student_answer: str,
+        async_mode: bool = False,
+    ) -> dict[str, Any]:
         conn = self.db.connect()
         try:
             row = conn.execute(
@@ -1110,17 +1352,31 @@ class Service:
             citations=[Citation(**c) for c in json.loads(row["citations_json"] or "[]")],
         )
 
-        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+        def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
             t1 = time.monotonic()
-            grade_draft = quiz_agent.grade_answer(self.llm, q_draft, student_answer, context)
-            emit("Quiz", "Orchestrator", "grade_answer", "ok", (time.monotonic() - t1) * 1000, "grade drafted")
+            event = emit("Quiz", "Orchestrator", "grade_answer", "running", None,
+                         "grading your answer against the rubric")
+            try:
+                grade_draft = quiz_agent.grade_answer(self.llm, q_draft, student_answer, context)
+            except Exception:
+                finish(event, "failed", (time.monotonic() - t1) * 1000,
+                       "grading failed")
+                raise
+            finish(event, "ok", (time.monotonic() - t1) * 1000, "grade drafted")
             t2 = time.monotonic()
-            ok, issues = verifier.verify_grade(
-                self.db, self.llm, grade_draft, rubric_models, context,
-                question=q_draft.prompt, student_answer=student_answer,
-            )
-            emit("Verifier", "Quiz", "verify_grade", "ok" if ok else "rejected",
-                 (time.monotonic() - t2) * 1000, "; ".join(issues), {"issues": issues})
+            event = emit("Verifier", "Quiz", "verify_grade", "running", None,
+                         "checking the grade against the rubric and sources")
+            try:
+                ok, issues = verifier.verify_grade(
+                    self.db, self.llm, grade_draft, rubric_models, context,
+                    question=q_draft.prompt, student_answer=student_answer,
+                )
+            except Exception:
+                finish(event, "failed", (time.monotonic() - t2) * 1000,
+                       "grade verification failed")
+                raise
+            finish(event, "ok" if ok else "rejected",
+                   (time.monotonic() - t2) * 1000, "; ".join(issues), {"issues": issues})
             if not ok and self.settings.VERIFY_MAX_ATTEMPTS >= 2:
                 grade_draft = quiz_agent.repair_grade(
                     self.llm, grade_draft, issues, q_draft, student_answer, context
@@ -1168,19 +1424,26 @@ class Service:
                 "changes": plan_result["changes"],
             }
 
-        return self._execute(workspace_id, course_id, "grade", work)
+        return self._execute(
+            workspace_id, course_id, "grade", work, async_mode=async_mode
+        )
 
-    def plan(self, workspace_id: int, exam_date: str | None = None) -> dict[str, Any]:
+    def plan(
+        self, workspace_id: int, exam_date: str | None = None,
+        async_mode: bool = False,
+    ) -> dict[str, Any]:
         course_id = self.default_course(workspace_id)
 
-        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+        def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
             result = planner.replan(self.db, course_id, "manual", exam_date)
             emit("Planner", "Orchestrator", "replan", "ok", 0.0, result["reason_text"])
             return result
 
-        return self._execute(workspace_id, course_id, "plan", work)
+        return self._execute(
+            workspace_id, course_id, "plan", work, async_mode=async_mode
+        )
 
-    def probe(self, workspace_id: int) -> dict[str, Any]:
+    def probe(self, workspace_id: int, async_mode: bool = False) -> dict[str, Any]:
         bundle = self.demo_bundle()
         if not bundle:
             raise AppError(404, "SEED_MISSING", "Demo probe data is missing.")
@@ -1199,17 +1462,42 @@ class Service:
         citation = Citation(**probe["citation"])
         _, context = self._evidence(course_id, probe["claim"] + " " + citation.quote)
 
-        def work(run_id: str, emit: Callable) -> dict[str, Any]:
+        def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
             t0 = time.monotonic()
-            ok, issues = verifier.verify_probe(self.db, self.llm, probe["claim"], citation, context)
-            emit("Verifier", "Orchestrator", "integrity_probe", "rejected" if not ok else "supported",
-                 (time.monotonic() - t0) * 1000, "; ".join(issues), {"issues": issues})
+            event = emit("Verifier", "Orchestrator", "check_citation", "running", None,
+                         "checking the quoted sentence on the page")
+            det_issues = verifier.check_citations(self.db, [citation])
+            finish(
+                event, "ok" if not det_issues else "rejected",
+                (time.monotonic() - t0) * 1000,
+                "quote found on the cited page" if not det_issues else "; ".join(det_issues),
+                None if not det_issues else {"issues": det_issues},
+            )
+            t1 = time.monotonic()
+            event = emit("Verifier", "Orchestrator", "integrity_probe", "running", None,
+                         "judging whether the claim is supported by the quote")
+            try:
+                ok, issues = verifier.verify_probe(
+                    self.db, self.llm, probe["claim"], citation, context
+                )
+            except Exception:
+                finish(event, "failed", (time.monotonic() - t1) * 1000,
+                       "fact-checker provider failed")
+                raise
+            finish(
+                event, "rejected" if not ok else "supported",
+                (time.monotonic() - t1) * 1000, "; ".join(issues), {"issues": issues},
+            )
             return {
                 "probe": True, "claim": probe["claim"], "citation": probe["citation"],
                 "verdict": "supported" if ok else "unsupported", "issues": issues,
             }
 
-        return self._execute(workspace_id, course_id, "probe", work)
+        return self._execute(
+            workspace_id, course_id, "probe", work,
+            cache_key=("probe", course_id, probe["claim"]),
+            async_mode=async_mode,
+        )
 
     def upload(self, workspace_id: int, filename: str, data: bytes) -> dict[str, Any]:
         course_id = self.default_course(workspace_id)
@@ -1314,6 +1602,17 @@ class Service:
             self._store_course_summary(
                 course_id, overview.summary, overview.citations, summary_verified
             )
+        else:
+            fallback = self._fallback_summary(course_id)
+            if fallback is not None:
+                summary_text, summary_citations = fallback
+                summary_verified, _ = verifier.verify_summary(
+                    self.db, summary_text, summary_citations
+                )
+                if summary_verified:
+                    self._store_course_summary(
+                        course_id, summary_text, summary_citations, True
+                    )
         plan_result = planner.replan(self.db, course_id, "upload")
         return {
             "document_id": doc_id,
