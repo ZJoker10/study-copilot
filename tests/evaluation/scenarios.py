@@ -344,8 +344,10 @@ def scenario_quiz_rejection(base: Path) -> dict[str, Any]:
     svc2, llm2, ws2, _cid2 = _new_demo_service(base / "all-bad")
     bad2 = _bad_question("What is another fabricated claim?", tampered)
     llm2.add_item(QuestionBatch(questions=[bad, bad2]))
-    llm2.add_item(QuestionRepair(question=good1))
-    llm2.add_item(JudgeVerdict(verdict="supported", issues=[]))
+    # Each rejected draft gets one repair attempt; both repairs still fail the
+    # deterministic citation check, so no judge call is made and the quiz is withheld.
+    llm2.add_item(QuestionRepair(question=bad))
+    llm2.add_item(QuestionRepair(question=bad2))
     error_code = None
     try:
         svc2.quiz(ws2, count=2)
@@ -374,13 +376,13 @@ def scenario_quiz_rejection(base: Path) -> dict[str, Any]:
             latest is not None
             and any(e["action"] == "withhold_quiz" and e["kind"] == "withheld" for e in latest["events"])
             and any(e["kind"] == "repair" for e in latest["events"])
-            and _purposes(llm2) == ["quiz_draft", "quiz_repair", "verify"],
+            and _purposes(llm2) == ["quiz_draft", "quiz_repair", "quiz_repair"],
             f"purposes={_purposes(llm2)}",
         ),
     ]
     return {
         "id": "quiz_rejection",
-        "title": "Quiz drafts are deterministically filtered, repaired once, or withheld",
+        "title": "Quiz drafts are deterministically filtered, each rejected draft repaired once, or withheld",
         "metrics": {
             "bad_drafts_rejected": int(cases[0]["passed"]),
             "bad_drafts_tested": 1,

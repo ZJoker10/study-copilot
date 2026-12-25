@@ -137,7 +137,7 @@
           "passed": true
         },
         {
-          "detail": "purposes=['quiz_draft', 'quiz_repair', 'verify']",
+          "detail": "purposes=['quiz_draft', 'quiz_repair', 'quiz_repair']",
           "name": "withheld_quiz_trace_records_withheld_event_and_repair",
           "passed": true
         }
@@ -154,7 +154,7 @@
         "cases_total": 4,
         "pass_rate": 1.0
       },
-      "title": "Quiz drafts are deterministically filtered, repaired once, or withheld"
+      "title": "Quiz drafts are deterministically filtered, each rejected draft repaired once, or withheld"
     },
     {
       "cases": [

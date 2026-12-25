@@ -1552,8 +1552,9 @@ class Service:
                    {"rejected": {str(k): v for k, v in rejected.items()},
                     "accepted": len(drafts) - len(rejected), "attempt": 1})
             accepted = [d for i, d in enumerate(drafts) if i not in rejected]
-            # One repair attempt max for rejected drafts
-            for idx, issues in list(rejected.items())[: self.settings.VERIFY_MAX_ATTEMPTS - 1]:
+            # Each rejected draft gets at most one repair attempt, so a single
+            # bad quote does not drop the quiz below the minimum question count.
+            for idx, issues in list(rejected.items()):
                 if idx >= len(drafts):
                     continue
                 t_rep = time.monotonic()

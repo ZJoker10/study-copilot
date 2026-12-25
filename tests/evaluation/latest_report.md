@@ -20,7 +20,7 @@
 | Unsupported answers are withheld fail-closed (`unsupported_answer_withholding`) | 4 | 4 | fabricated_answers_withheld=1, fabricated_answers_tested=1, judge_calls_on_deterministic_reject=0 |
 | Deterministic quote-on-page and course-scope checks (`citation_tamper_rejection`) | 5 | 5 | tampered_citations_rejected=2, tampered_citations_tested=2, valid_citations_accepted=1, valid_citations_tested=1, cross_course_citations_rejected=1, cross_course_citations_tested=1 |
 | Bounded one-repair policy recovers or withholds (`repair_recovery_and_limit`) | 4 | 4 | repair_recoveries=1, repair_recovery_cases=1, repair_limit_enforced=1, repair_limit_cases=1 |
-| Quiz drafts are deterministically filtered, repaired once, or withheld (`quiz_rejection`) | 4 | 4 | bad_drafts_rejected=1, bad_drafts_tested=1, below_minimum_quizzes_withheld=1, below_minimum_quizzes_tested=1 |
+| Quiz drafts are deterministically filtered, each rejected draft repaired once, or withheld (`quiz_rejection`) | 4 | 4 | bad_drafts_rejected=1, bad_drafts_tested=1, below_minimum_quizzes_withheld=1, below_minimum_quizzes_tested=1 |
 | Fail-closed grading with rubric arithmetic and plan-change traceability (`grade_traceability`) | 5 | 5 | invalid_arithmetic_grades_rejected=1, invalid_arithmetic_grades_tested=1, rejected_grades_without_plan_change=1, rejected_grades_tested=2 |
 | Planner daily budget sums exactly to 60 minutes and is deterministic (`planner_budget_invariants`) | 8 | 8 | budget_configurations_verified=6, budget_configurations_tested=6, clamp_cases_verified=2, clamp_cases_tested=2 |
 | Workspace data access is isolated for state, pages, and runs (`workspace_isolation`) | 3 | 3 | isolation_checks_passed=3, isolation_checks_tested=3 |
@@ -50,12 +50,12 @@
 - [x] `second_rejection_withholds_answer` — withheld=True reason=verification_failed
 - [x] `repair_limit_is_one_round` — repairs=1 verify=[(1, 'rejected'), (2, 'rejected')] judge_calls=0
 
-### Quiz drafts are deterministically filtered, repaired once, or withheld
+### Quiz drafts are deterministically filtered, each rejected draft repaired once, or withheld
 
 - [x] `bad_draft_is_dropped_and_verified_quiz_succeeds` — dropped=1 questions=2
 - [x] `batch_judge_only_sees_deterministically_valid_drafts` — verify_calls=1
 - [x] `quiz_below_minimum_is_withheld_with_quiet_verifier` — error_code=QUIET_VERIFIER
-- [x] `withheld_quiz_trace_records_withheld_event_and_repair` — purposes=['quiz_draft', 'quiz_repair', 'verify']
+- [x] `withheld_quiz_trace_records_withheld_event_and_repair` — purposes=['quiz_draft', 'quiz_repair', 'quiz_repair']
 
 ### Fail-closed grading with rubric arithmetic and plan-change traceability
 

@@ -16,6 +16,7 @@ from app.contracts import (
     JudgeVerdict,
     QuestionBatch,
     QuestionDraft,
+    QuestionRepair,
     RubricCriterion,
     RubricResult,
 )
@@ -439,3 +440,40 @@ def test_quiz_is_workspace_scoped_and_not_stale_for_focus_weak(tmp_path):
     weak_quiz = svc.quiz(ws_a, count=2, focus_weak=True)
     assert weak_quiz["cached"] is False
     assert len(llm._calls) - calls_before_weak == 2
+
+
+def test_quiz_repairs_every_rejected_draft(tmp_path):
+    """Each rejected quote gets one repair attempt, not just the first draft."""
+    bad = Citation(doc_id="doc_demo_graphs", page=4, quote="Dijkstra needs positive weights.")
+    bad_questions = [
+        QUESTION.model_copy(update={"citations": [bad]}),
+        QUESTION2.model_copy(update={"citations": [bad]}),
+    ]
+    llm = FakeLLMProvider(
+        generation_items=[
+            QuestionBatch(questions=bad_questions),
+            QuestionRepair(question=QUESTION),
+            JudgeVerdict(verdict="supported", issues=[]),
+            QuestionRepair(question=QUESTION2),
+            JudgeVerdict(verdict="supported", issues=[]),
+        ]
+    )
+    svc = Service(
+        Settings(
+            DATA_DIR=tmp_path / "data",
+            SEED_DIR=Settings().SEED_DIR,
+            LLM_PROVIDER="fake",
+            RATE_RUNS_PER_MIN_WORKSPACE=1000,
+            RATE_RUNS_PER_MIN_IP=1000,
+            RATE_UPLOADS_PER_10MIN_IP=1000,
+        ),
+        llm=llm,
+    )
+    ws, _, _ = svc.get_or_create_workspace(None)
+    svc.activate_demo(ws)
+    result = svc.quiz(ws, count=2)
+    assert len(result["questions"]) == 2
+    assert result["dropped"] == 2
+    assert [c["purpose"] for c in llm._calls] == [
+        "quiz_draft", "quiz_repair", "verify", "quiz_repair", "verify",
+    ]

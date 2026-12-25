@@ -14,8 +14,16 @@ SYSTEM_REPAIR_ANSWER = (
     + " Repair the flagged answer using only the excerpts. Keep claims mapped to 0-based"
     " citation_indexes that support each claim verbatim."
 )
-SYSTEM_QUIZ_DRAFT = _UNTRUSTED + " Draft grounded quiz questions with rubrics and citations."
-SYSTEM_QUIZ_REPAIR = _UNTRUSTED + " Repair the flagged quiz questions."
+SYSTEM_QUIZ_DRAFT = (
+    _UNTRUSTED
+    + " Draft grounded quiz questions with rubrics and citations. Every citation quote must be"
+    " copied word-for-word from the cited page; never paraphrase or join separate sentences."
+)
+SYSTEM_QUIZ_REPAIR = (
+    _UNTRUSTED
+    + " Repair the flagged quiz question. Replace any rejected quote with a word-for-word"
+    " substring copied from the cited page; never paraphrase."
+)
 SYSTEM_GRADE = _UNTRUSTED + " Grade the student answer against the rubric."
 SYSTEM_GRADE_REPAIR = _UNTRUSTED + " Repair the flagged grade."
 SYSTEM_JUDGE_ANSWER = _UNTRUSTED + ' Judge whether the answer is "supported" or "unsupported"; list issues.'
