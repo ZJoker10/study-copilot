@@ -1,6 +1,6 @@
 # Study Copilot — Final Submission Checklist
 
-Status snapshot: **2026-12-25** (repository state; no push, deploy, tag move, or Devpost submission has been performed).  
+Status snapshot: **2026-12-25** (repository state at Phase D; no push, deploy, tag move, or Devpost submission has been performed). Phase D docs commit: `15e248a`.  
 Official deadline: **2026-12-31 20:45 IST / 15:15 UTC / 10:15 EST** (see [COMPETITION_REQUIREMENTS.md](COMPETITION_REQUIREMENTS.md)).
 
 This checklist separates what is **done and inspectable in the repository**, what requires an **entrant action** (identity/eligibility/Devpost), and what is **waiting for explicit approval** (push/deploy/video recording). Do not mark an item done without evidence.
@@ -16,8 +16,8 @@ This checklist separates what is **done and inspectable in the repository**, wha
 | `competition/zyrelyx` | `4a99ccd` | Competition requirements and audit docs |
 | `competition/zyrelyx` | `57a7040` | Phase B: deterministic offline evaluation suite and report |
 | `competition/zyrelyx` | `fd860e6` | Phase C: security headers/Origin check/run deadline/LRU cache/grade traceability + tests |
-| `competition/zyrelyx` | `<fill after docs commit>` | Phase D: architecture, pitch, final demo script, README refresh, checklist/limitations/attribution |
-| `competition/zyrelyx` | `<fill after final metadata commit>` | Final verified commit reference at handoff (HEAD) |
+| `competition/zyrelyx` | `15e248a` | Phase D: architecture, pitch, final demo script, README refresh, checklist/limitations/attribution, and archive banners on stale docs |
+| `competition/zyrelyx` | this commit (HEAD; run `git log -1 --format=%H`) | Final metadata commit recording the Phase D hash and verified gate results; no code changes |
 
 All work is local on `competition/zyrelyx`. GitHub history and the existing tag were not rewritten. Pushing and deploying require explicit approval.
 
