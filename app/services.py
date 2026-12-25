@@ -43,15 +43,10 @@ QUOTA_MESSAGE = (
     "Cached demo answers remain available; please try again later or switch providers."
 )
 
-DEMO_EXAMPLES = [
-    "Why can't Dijkstra's algorithm handle negative edge weights?",
-    "What is the time complexity of merge sort?",
-    "What does Big-O notation describe?",
-]
 _TOPIC_EXAMPLE_TEMPLATES = (
     "Explain {topic} in your own words.",
     "What are the key ideas in {topic}?",
-    "How would you apply {topic} to a new problem?",
+    "What are the most important details in {topic}?",
 )
 
 
@@ -138,17 +133,10 @@ def _looks_like_heading(text: str) -> bool:
     return capitalized / len(words) >= 0.6
 
 
-def extract_topics_from_pages(pages: list[str]) -> list[str]:
-    """Derive topic names from explicit headings, or title-like lines on page 1."""
+def _explicit_section_headings(pages: list[str]) -> list[str]:
+    """Return cleaned section headings only (Chapter/Lecture/Unit/Module/Section/Lesson or numbered)."""
     explicit: list[str] = []
     seen: set[str] = set()
-
-    def add(target: list[str], name: str) -> None:
-        key = name.casefold()
-        if key not in seen:
-            seen.add(key)
-            target.append(name)
-
     for page in pages:
         for line in page.splitlines()[:160]:
             raw = " ".join(line.split()).strip()
@@ -156,11 +144,27 @@ def extract_topics_from_pages(pages: list[str]) -> list[str]:
                 continue
             candidate = _clean_topic_name(raw)
             if candidate and _looks_like_heading(candidate):
-                add(explicit, candidate)
-                if len(explicit) == 8:
-                    return explicit
+                key = candidate.casefold()
+                if key not in seen:
+                    seen.add(key)
+                    explicit.append(candidate)
+                    if len(explicit) == 8:
+                        return explicit
+    return explicit
+
+
+def extract_topics_from_pages(pages: list[str]) -> list[str]:
+    """Derive topic names from explicit headings, or title-like lines on page 1."""
+    explicit = _explicit_section_headings(pages)
     if explicit:
         return explicit[:8]
+    seen: set[str] = set()
+
+    def add(target: list[str], name: str) -> None:
+        key = name.casefold()
+        if key not in seen:
+            seen.add(key)
+            target.append(name)
 
     titled: list[tuple[float, str]] = []
     for page_index, page in enumerate(pages[:2]):
@@ -335,19 +339,87 @@ class Service:
         self._ensure_demo_summary(course_id, bundle)
         return course_id
 
-    def reset_demo(self, workspace_id: int) -> int:
-        conn = self.db.connect()
-        try:
-            conn.execute("BEGIN IMMEDIATE")
-            conn.execute("DELETE FROM courses WHERE workspace_id = ? AND is_demo = 1", (workspace_id,))
-            conn.execute("UPDATE workspaces SET active_course_id = NULL WHERE id = ?", (workspace_id,))
-            conn.commit()
-        finally:
-            conn.close()
-        self._demo_cache.clear()
+    def activate_demo(self, workspace_id: int) -> int:
+        """Create or reactivate the demo course for a workspace on explicit request."""
         course_id = self.clone_demo_course(workspace_id)
         self._set_active_course(workspace_id, course_id)
         return course_id
+
+    def reset_workspace(self, workspace_id: int) -> None:
+        """Delete all courses, uploads, plans, quizzes, runs and caches for a workspace."""
+        conn = self.db.connect()
+        try:
+            doc_rows = conn.execute(
+                "SELECT id, storage_path FROM documents WHERE workspace_id = ? AND is_demo = 0",
+                (workspace_id,),
+            ).fetchall()
+            course_ids = [
+                int(r["id"]) for r in conn.execute(
+                    "SELECT id FROM courses WHERE workspace_id = ?", (workspace_id,)
+                ).fetchall()
+            ]
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "DELETE FROM trace_events WHERE run_id IN "
+                "(SELECT id FROM runs WHERE workspace_id = ?)",
+                (workspace_id,),
+            )
+            conn.execute("DELETE FROM runs WHERE workspace_id = ?", (workspace_id,))
+            if course_ids:
+                placeholders = ",".join("?" for _ in course_ids)
+                conn.execute(
+                    f"DELETE FROM answers WHERE quiz_id IN (SELECT id FROM quizzes "
+                    f"WHERE course_id IN ({placeholders}))",
+                    course_ids,
+                )
+                conn.execute(
+                    f"DELETE FROM questions WHERE quiz_id IN (SELECT id FROM quizzes "
+                    f"WHERE course_id IN ({placeholders}))",
+                    course_ids,
+                )
+                conn.execute(
+                    f"DELETE FROM plan_changes WHERE course_id IN ({placeholders})",
+                    course_ids,
+                )
+                conn.execute(
+                    f"DELETE FROM plan_versions WHERE course_id IN ({placeholders})",
+                    course_ids,
+                )
+                conn.execute(
+                    f"DELETE FROM mastery WHERE course_id IN ({placeholders})",
+                    course_ids,
+                )
+                conn.execute(
+                    f"DELETE FROM course_summaries WHERE course_id IN ({placeholders})",
+                    course_ids,
+                )
+                conn.execute(
+                    f"DELETE FROM quizzes WHERE course_id IN ({placeholders})",
+                    course_ids,
+                )
+                conn.execute(
+                    f"DELETE FROM course_documents WHERE course_id IN ({placeholders})",
+                    course_ids,
+                )
+                conn.execute(
+                    f"DELETE FROM topics WHERE course_id IN ({placeholders})",
+                    course_ids,
+                )
+            conn.execute("DELETE FROM courses WHERE workspace_id = ?", (workspace_id,))
+            for row in doc_rows:
+                conn.execute("DELETE FROM documents WHERE id = ? AND is_demo = 0", (row["id"],))
+            conn.execute(
+                "UPDATE workspaces SET active_course_id = NULL WHERE id = ?", (workspace_id,)
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        for row in doc_rows:
+            try:
+                Path(row["storage_path"]).unlink(missing_ok=True)
+            except OSError:
+                pass
+        self._demo_cache.clear()
 
     def _set_active_course(self, workspace_id: int, course_id: int) -> None:
         conn = self.db.connect()
@@ -420,7 +492,12 @@ class Service:
         finally:
             conn.close()
 
-    def default_course(self, workspace_id: int) -> int:
+    def default_course(self, workspace_id: int) -> int | None:
+        """Return the active course, or None when the workspace is still empty.
+
+        Never auto-loads or clones the demo course: that only happens when the user
+        explicitly chooses the demo (Try the demo course / Test the fact-checker).
+        """
         conn = self.db.connect()
         try:
             row = conn.execute(
@@ -434,23 +511,27 @@ class Service:
                 ).fetchone()
                 if course:
                     return int(course["id"])
-            demo = conn.execute(
-                "SELECT id FROM courses WHERE workspace_id = ? AND is_demo = 1 ORDER BY id LIMIT 1",
+            first = conn.execute(
+                "SELECT id FROM courses WHERE workspace_id = ? ORDER BY is_demo ASC, id DESC LIMIT 1",
                 (workspace_id,),
             ).fetchone()
-            if demo:
-                demo_id = int(demo["id"])
+            if first:
+                course_id = int(first["id"])
                 conn.execute(
                     "UPDATE workspaces SET active_course_id = ? WHERE id = ?",
-                    (demo_id, workspace_id),
+                    (course_id, workspace_id),
                 )
                 conn.commit()
-                return demo_id
+                return course_id
+            return None
         finally:
             conn.close()
-        demo_id = self.clone_demo_course(workspace_id)
-        self._set_active_course(workspace_id, demo_id)
-        return demo_id
+
+    def _require_course(self, workspace_id: int) -> int:
+        course_id = self.default_course(workspace_id)
+        if course_id is None:
+            raise AppError(400, "NEEDS_UPLOAD", "Upload a PDF to this course before studying.")
+        return course_id
 
     def _course_has_documents(self, course_id: int) -> bool:
         conn = self.db.connect()
@@ -484,10 +565,34 @@ class Service:
         if not self._course_has_documents(course_id):
             raise AppError(400, "NEEDS_UPLOAD", "Upload a PDF to this course before studying.")
 
+    def _state_limits(self) -> dict[str, int]:
+        return {
+            "max_upload_bytes": self.settings.MAX_UPLOAD_BYTES,
+            "max_pdf_pages": self.settings.MAX_PDF_PAGES,
+            "max_docs_per_course": self.settings.MAX_DOCS_PER_COURSE,
+        }
+
     def state(self, workspace_id: int) -> dict[str, Any]:
+        course_id = self.default_course(workspace_id)
+        if course_id is None:
+            return {
+                "empty": True,
+                "course": None,
+                "documents": [],
+                "topics": [],
+                "examples": [],
+                "summary": None,
+                "mastery": [],
+                "plan": None,
+                "questions": [],
+                "courses": self.list_courses(workspace_id),
+                "active_course_id": None,
+                "needs_upload": True,
+                "probe": None,
+                "limits": self._state_limits(),
+            }
         conn = self.db.connect()
         try:
-            course_id = self.default_course(workspace_id)
             course = dict(conn.execute("SELECT * FROM courses WHERE id = ?", (course_id,)).fetchone())
             docs = [
                 dict(r) for r in conn.execute(
@@ -537,12 +642,31 @@ class Service:
                 q["rubric"] = json.loads(q.pop("rubric_json") or "[]")
                 q["citations"] = json.loads(q.pop("citations_json") or "[]")
             if course["is_demo"]:
-                examples = list(DEMO_EXAMPLES)
+                bundle = self.demo_bundle() or {}
+                demo_pages = [
+                    str(page.get("text", ""))
+                    for doc in bundle.get("documents", [])
+                    for page in doc.get("pages", [])
+                ]
+                examples = example_questions_from_topics(
+                    _explicit_section_headings(demo_pages)
+                )
             elif docs:
-                examples = example_questions_from_topics([t["name"] for t in topics])
+                # Suggested questions come only from real section headings in the
+                # uploaded pages, never from the PDF filename or invented topics.
+                page_rows = conn.execute(
+                    "SELECT p.text FROM pages p "
+                    "JOIN course_documents cd ON cd.document_id = p.document_id "
+                    "JOIN documents d ON d.id = p.document_id "
+                    "WHERE cd.course_id = ? ORDER BY d.created_at, d.id, p.page_number",
+                    (course_id,),
+                ).fetchall()
+                headings = _explicit_section_headings([r["text"] for r in page_rows])
+                examples = example_questions_from_topics(headings)
             else:
                 examples = []
             return {
+                "empty": False,
                 "course": course,
                 "documents": docs,
                 "topics": topics,
@@ -555,11 +679,7 @@ class Service:
                 "active_course_id": course_id,
                 "needs_upload": not docs,
                 "probe": self.demo_bundle()["probe"] if course["is_demo"] and self.demo_bundle() else None,
-                "limits": {
-                    "max_upload_bytes": self.settings.MAX_UPLOAD_BYTES,
-                    "max_pdf_pages": self.settings.MAX_PDF_PAGES,
-                    "max_docs_per_course": self.settings.MAX_DOCS_PER_COURSE,
-                },
+                "limits": self._state_limits(),
             }
         finally:
             conn.close()
@@ -701,6 +821,10 @@ class Service:
 
     def study_guide_data(self, workspace_id: int) -> dict[str, Any]:
         state_data = self.state(workspace_id)
+        if not state_data.get("course"):
+            raise AppError(
+                400, "NEEDS_UPLOAD", "Upload a PDF or open the demo course before exporting a study guide."
+            )
         course_id = state_data["course"]["id"]
         documents: list[dict[str, Any]] = []
         labels: dict[str, str] = {}
@@ -816,7 +940,22 @@ class Service:
                 raise _friendly_llm_error(
                     LLMUnavailable("LLM_PROVIDER has no API key configured.")
                 )
+            reset_meta = getattr(self.llm, "reset_call_meta", None)
+            if callable(reset_meta):
+                reset_meta()
             result = work(run_id, emit, finish_event)
+            meta = getattr(self.llm, "last_call_meta", None)
+            if isinstance(meta, dict) and meta.get("model"):
+                model = str(meta["model"])
+                if meta.get("fallback_used") and meta.get("primary_model"):
+                    used = [str(m) for m in (meta.get("models_used") or [])]
+                    fallback = next((m for m in reversed(used) if m != meta["primary_model"]), model)
+                    summary = f"Model: {fallback} (fallback from {meta['primary_model']})"
+                else:
+                    summary = f"Model: {model}"
+                emit("Orchestrator", None, "model_used", "ok", 0.0, summary, meta)
+                if isinstance(result, dict):
+                    result["model"] = meta
             if isinstance(result, dict) and isinstance(result.get("issues"), list):
                 result["issues"] = humanize(result["issues"])
             result["run_id"] = run_id
@@ -1101,7 +1240,7 @@ class Service:
     def ask(
         self, workspace_id: int, question: str, async_mode: bool = False
     ) -> dict[str, Any]:
-        course_id = self.default_course(workspace_id)
+        course_id = self._require_course(workspace_id)
         self._require_documents(course_id)
         cache_key = ("ask", course_id, retrieval.normalize_text(question))
 
@@ -1208,7 +1347,7 @@ class Service:
         self, workspace_id: int, count: int | None = None, focus_weak: bool = False,
         async_mode: bool = False,
     ) -> dict[str, Any]:
-        course_id = self.default_course(workspace_id)
+        course_id = self._require_course(workspace_id)
         self._require_documents(course_id)
         count = min(6, max(self.settings.QUIZ_MIN_QUESTIONS, count or self.settings.QUIZ_DEFAULT_QUESTIONS))
         cache_key = ("quiz", course_id, count, focus_weak)
@@ -1432,7 +1571,7 @@ class Service:
         self, workspace_id: int, exam_date: str | None = None,
         async_mode: bool = False,
     ) -> dict[str, Any]:
-        course_id = self.default_course(workspace_id)
+        course_id = self._require_course(workspace_id)
 
         def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
             result = planner.replan(self.db, course_id, "manual", exam_date)
@@ -1448,16 +1587,19 @@ class Service:
         if not bundle:
             raise AppError(404, "SEED_MISSING", "Demo probe data is missing.")
         course_id = self.default_course(workspace_id)
-        conn = self.db.connect()
-        try:
-            course = conn.execute("SELECT is_demo FROM courses WHERE id = ?", (course_id,)).fetchone()
-        finally:
-            conn.close()
-        if not course or not course["is_demo"]:
-            raise AppError(
-                400, "DEMO_ONLY",
-                "The fact-checker probe uses the demo course. Switch to the demo course to run it.",
-            )
+        is_demo = False
+        if course_id is not None:
+            conn = self.db.connect()
+            try:
+                course = conn.execute(
+                    "SELECT is_demo FROM courses WHERE id = ?", (course_id,)
+                ).fetchone()
+            finally:
+                conn.close()
+            is_demo = bool(course and course["is_demo"])
+        if not is_demo:
+            # Test the fact-checker always switches to the demo course.
+            course_id = self.activate_demo(workspace_id)
         probe = bundle["probe"]
         citation = Citation(**probe["citation"])
         _, context = self._evidence(course_id, probe["claim"] + " " + citation.quote)
@@ -1503,18 +1645,20 @@ class Service:
         course_id = self.default_course(workspace_id)
         conn = self.db.connect()
         try:
-            course = conn.execute(
-                "SELECT id, is_demo FROM courses WHERE id = ? AND workspace_id = ?",
-                (course_id, workspace_id),
-            ).fetchone()
-            n_docs = conn.execute(
-                "SELECT COUNT(*) FROM course_documents WHERE course_id = ?", (course_id,)
-            ).fetchone()[0]
+            course = None
+            n_docs = 0
+            if course_id is not None:
+                course = conn.execute(
+                    "SELECT id, is_demo FROM courses WHERE id = ? AND workspace_id = ?",
+                    (course_id, workspace_id),
+                ).fetchone()
+                if course:
+                    n_docs = conn.execute(
+                        "SELECT COUNT(*) FROM course_documents WHERE course_id = ?", (course_id,)
+                    ).fetchone()[0]
         finally:
             conn.close()
-        if not course:
-            raise AppError(404, "COURSE_NOT_FOUND", "Active course not found.")
-        if not course["is_demo"] and n_docs >= self.settings.MAX_DOCS_PER_COURSE:
+        if course and not course["is_demo"] and n_docs >= self.settings.MAX_DOCS_PER_COURSE:
             raise AppError(400, "DOC_LIMIT", f"Maximum {self.settings.MAX_DOCS_PER_COURSE} documents per course.")
         try:
             pages = extract_pdf(
@@ -1536,8 +1680,9 @@ class Service:
             raise AppError(400, "PDF_UNREADABLE", str(e)) from e
 
         created_course = False
-        if course["is_demo"]:
-            # Never add user files to the read-only demo course.
+        if course is None or course["is_demo"]:
+            # Uploading with no course, or while the read-only demo is active,
+            # starts the user's own course and leaves the demo untouched.
             title = Path(filename).stem.replace("_", " ").strip()[:120] or "My course"
             course_id = self.create_course(workspace_id, title, None)
             created_course = True

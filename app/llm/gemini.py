@@ -2,6 +2,7 @@
 
 import json
 import random
+import threading
 import time
 from typing import Any, Optional, TypeVar
 
@@ -47,6 +48,16 @@ class GeminiProvider(BaseLLM):
         self._client = client or httpx.Client(timeout=settings.LLM_TIMEOUT_S)
         self._sleep = sleep
         self._base_url = GEMINI_BASE_URL
+        self._local = threading.local()
+
+    @property
+    def last_call_meta(self) -> dict[str, Any] | None:
+        meta = getattr(self._local, "meta", None)
+        return dict(meta) if isinstance(meta, dict) else None
+
+    def reset_call_meta(self) -> None:
+        self._local.meta = None
+        self._local.models_used = []
 
     # ---- Schema inline helper -------------------------------------------------
 
@@ -212,6 +223,11 @@ class GeminiProvider(BaseLLM):
                         total_tokens=usage_dict.get("totalTokens", 0),
                     )
 
+                self._local.meta = {
+                    "model": self._model,
+                    "provider": "gemini",
+                    "fallback_used": False,
+                }
                 return LLMResult(
                     parsed=instance,
                     latency_ms=latency,

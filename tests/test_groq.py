@@ -100,6 +100,136 @@ def test_groq_exhausted_429():
         provider.generate_structured("test", "", "q", Citation)
 
 
+def test_groq_429_retries_once_with_fallback_model():
+    models = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        model = json.loads(req.content)["model"]
+        models.append(model)
+        if model == "openai/gpt-oss-120b":
+            return httpx.Response(429, headers={"Retry-After": "1"}, json={"error": "rate"})
+        return _completion(json.dumps({"doc_id": "d", "page": 1, "quote": "q"}))
+
+    provider = GroqProvider(
+        _settings(),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    result = provider.generate_structured("test", "", "q", Citation)
+    assert models == [
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
+    ]
+    assert result.model == "openai/gpt-oss-20b"
+    meta = provider.last_call_meta
+    assert meta and meta["fallback_used"] is True
+    assert meta["primary_model"] == "openai/gpt-oss-120b"
+    assert meta["models_used"] == ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+
+
+def test_groq_fallback_failure_raises_rate_limited():
+    models = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        models.append(json.loads(req.content)["model"])
+        return httpx.Response(429)
+
+    provider = GroqProvider(
+        _settings(),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    with pytest.raises(LLMRateLimited):
+        provider.generate_structured("test", "", "q", Citation)
+    assert models.count("openai/gpt-oss-20b") == 1
+    assert models[-1] == "openai/gpt-oss-20b"
+
+
+def test_groq_500_does_not_switch_to_fallback_model():
+    models = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        models.append(json.loads(req.content)["model"])
+        return httpx.Response(500)
+
+    provider = GroqProvider(
+        _settings(),
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    with pytest.raises(LLMUnavailable):
+        provider.generate_structured("test", "", "q", Citation)
+    assert set(models) == {"openai/gpt-oss-120b"}
+
+
+def test_service_ask_uses_fallback_model_and_keeps_verification(tmp_path):
+    from app.services import Service
+
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content)
+        model = body["model"]
+        schema_name = body["response_format"]["json_schema"]["name"]
+        seen.append((model, schema_name))
+        if model == "primary-model":
+            return httpx.Response(429, json={"error": "rate"})
+        if schema_name == "GroundedAnswer":
+            return _completion(json.dumps({
+                "answerable": True,
+                "answer": "Dijkstra's algorithm requires non-negative edge weights.",
+                "citations": [{
+                    "doc_id": "doc_demo_graphs",
+                    "page": 4,
+                    "quote": "Dijkstra's algorithm requires all edge weights to be non-negative.",
+                }],
+            }))
+        if schema_name == "JudgeVerdict":
+            return _completion(json.dumps({"verdict": "supported", "issues": []}))
+        raise AssertionError(f"Unexpected schema {schema_name}")
+
+    settings = Settings(
+        DATA_DIR=tmp_path / "data",
+        SEED_DIR=Settings().SEED_DIR,
+        LLM_PROVIDER="groq",
+        GROQ_API_KEY="test-groq-key",
+        GROQ_MODEL="primary-model",
+        GROQ_FALLBACK_MODEL="fallback-model",
+        LLM_MAX_RETRIES=1,
+        RATE_RUNS_PER_MIN_WORKSPACE=100,
+        RATE_RUNS_PER_MIN_IP=100,
+    )
+    provider = GroqProvider(
+        settings,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _: None,
+    )
+    service = Service(settings, llm=provider)
+    ws_id, _, _ = service.get_or_create_workspace(None)
+    service.activate_demo(ws_id)
+    result = service.ask(ws_id, "What weights does Dijkstra need?")
+    assert result["answerable"] is True
+    assert result["model"]["model"] == "fallback-model"
+    assert result["model"]["fallback_used"] is True
+    assert result["model"]["models_used"] == ["primary-model", "fallback-model"]
+    run = service.get_run(ws_id, result["run_id"])
+    actions = [(e["agent"], e["action"], e["status"]) for e in run["events"]]
+    assert ("Verifier", "verify_answer", "ok") in actions
+    model_event = next(e for e in run["events"] if e["action"] == "model_used")
+    assert model_event["summary"] == "Model: fallback-model (fallback from primary-model)"
+    # Generation and verification each retried on primary then fell back once.
+    assert seen == [
+        ("primary-model", "GroundedAnswer"),
+        ("primary-model", "GroundedAnswer"),
+        ("fallback-model", "GroundedAnswer"),
+        ("primary-model", "JudgeVerdict"),
+        ("primary-model", "JudgeVerdict"),
+        ("fallback-model", "JudgeVerdict"),
+    ]
+
+
 def test_groq_500_unavailable():
     provider = GroqProvider(
         _settings(),

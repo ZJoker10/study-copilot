@@ -56,12 +56,26 @@ def test_index_and_assets():
     assert 'id="chat-probe-shortcut"' in index.text
     assert 'id="cite-preview"' in index.text
     assert 'id="guide-download"' in index.text
-    assert 'id="source-guide-link"' in index.text
+    assert index.text.count('id="guide-download"') == 1
+    assert 'id="source-guide-link"' not in index.text
     assert 'id="upload-feedback"' in index.text
     assert 'id="course-feedback"' in index.text
-    assert 'id="probe-switch-demo"' in index.text
+    assert 'id="empty-state"' in index.text
+    assert 'id="empty-upload-btn"' in index.text
+    assert 'id="empty-demo-btn"' in index.text
+    assert "Upload your PDF" in index.text
+    assert "Try the demo course" in index.text
+    assert 'id="probe-switch-demo"' not in index.text
     assert 'id="needs-upload-btn"' in index.text
     assert 'id="needs-demo-btn"' in index.text
+    # Pink is reserved for the single main action on the first-visit screen.
+    assert index.text.count("primary-btn") == 1
+    # How this was checked is the first card in the right column.
+    tools = index.text.split('class="pane-body tools-scroll"', 1)[1]
+    assert tools.index("How this was checked") < tools.index("Study guide PDF")
+    assert tools.index("How this was checked") < tools.index("SYSTEM_SCAN.EXE")
+    assert "apply to a new problem" not in js
+    assert "primary-btn" in js and "secondary-btn" in js
     css = client.get("/static/app.css").text
     for color in ("#E2E8F0", "#FFFFFF", "#1D2140", "#FF47A3", "#00D4FF", "#16875A", "#C4342D"):
         assert color in css

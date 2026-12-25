@@ -50,16 +50,31 @@ async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     )
 
 
+def _cookie_secure(request: Request) -> bool:
+    if settings.COOKIE_SECURE:
+        return True
+    forwarded = request.headers.get("x-forwarded-proto", "")
+    if forwarded and forwarded.split(",")[0].strip().lower() == "https":
+        return True
+    return request.url.scheme == "https"
+
+
 @app.middleware("http")
 async def attach_workspace_cookie(request: Request, call_next):
     response = await call_next(request)
-    if not request.cookies.get(COOKIE_NAME) and hasattr(request.state, "new_workspace_token"):
+    # Always replace the cookie when the request minted a new workspace. This
+    # includes the case where the browser sent a stale token (for example after
+    # the free-tier server restarted and SQLite was wiped): the old token is no
+    # longer valid, so keeping it would strand every following request in a
+    # fresh empty workspace and make created courses/uploads disappear.
+    token = getattr(request.state, "new_workspace_token", None)
+    if token:
         response.set_cookie(
             COOKIE_NAME,
-            request.state.new_workspace_token,
+            token,
             httponly=True,
             samesite="lax",
-            secure=settings.COOKIE_SECURE,
+            secure=_cookie_secure(request),
             max_age=60 * 60 * 24 * 365,
         )
     return response
@@ -82,7 +97,6 @@ def api_state(request: Request, svc: Service = Depends(get_service)) -> dict[str
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
-    svc.clone_demo_course(ws_id)
     return svc.state(ws_id)
 
 
@@ -215,9 +229,17 @@ def api_list_courses(
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
-    svc.clone_demo_course(ws_id)
     active = svc.default_course(ws_id)
     return {"courses": svc.list_courses(ws_id), "active_course_id": active}
+
+
+@app.post("/api/courses/demo")
+def api_demo_course(request: Request, svc: Service = Depends(get_service)) -> dict[str, Any]:
+    ws_id, token, is_new = workspace(request, svc)
+    if is_new:
+        request.state.new_workspace_token = token
+    course_id = svc.activate_demo(ws_id)
+    return {"course_id": course_id, "is_demo": True}
 
 
 @app.post("/api/courses")
@@ -256,5 +278,5 @@ def api_reset(request: Request, svc: Service = Depends(get_service)) -> dict[str
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
-    course_id = svc.reset_demo(ws_id)
-    return {"reset": True, "course_id": course_id}
+    svc.reset_workspace(ws_id)
+    return {"reset": True, "course_id": None}

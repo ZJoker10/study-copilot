@@ -64,6 +64,9 @@ class Settings:
     LLM_PROVIDER: str = field(default_factory=lambda: env_str("LLM_PROVIDER", "groq"))
     GROQ_API_KEY: str = field(default_factory=lambda: env_str("GROQ_API_KEY", ""))
     GROQ_MODEL: str = field(default_factory=lambda: env_str("GROQ_MODEL", "openai/gpt-oss-120b"))
+    GROQ_FALLBACK_MODEL: str = field(
+        default_factory=lambda: env_str("GROQ_FALLBACK_MODEL", "openai/gpt-oss-20b")
+    )
     GROQ_BASE_URL: str = field(
         default_factory=lambda: env_str("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
     )

@@ -1,6 +1,7 @@
 """FakeLLMProvider: queue-based fake for testing."""
 
 import hashlib
+import threading
 from typing import Any, List, Optional
 
 from pydantic import BaseModel
@@ -33,6 +34,16 @@ class FakeLLMProvider(BaseLLM):
         self._embed_dim = embed_dim
         self._call_count = 0
         self._calls: list[dict[str, Any]] = []
+        self._local = threading.local()
+
+    @property
+    def last_call_meta(self) -> dict[str, Any] | None:
+        meta = getattr(self._local, "meta", None)
+        return dict(meta) if isinstance(meta, dict) else None
+
+    def reset_call_meta(self) -> None:
+        self._local.meta = None
+        self._local.models_used = []
 
     # ---- generate_structured ------------------------------------------------
 
@@ -69,6 +80,12 @@ class FakeLLMProvider(BaseLLM):
 
         latency = 0.01 * self._call_count  # tiny artificial latency
         usage = LLMUsage(prompt_tokens=0, completion_tokens=0, total_tokens=0)
+        self._local.meta = {
+            "model": "fake",
+            "provider": "fake",
+            "fallback_used": False,
+        }
+        self._local.models_used = ["fake"]
 
         return LLMResult(
             parsed=validated,

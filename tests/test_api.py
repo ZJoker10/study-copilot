@@ -55,23 +55,111 @@ GRADE = GradeDraft(
 )
 
 
-def _client(tmp_path, llm: FakeLLMProvider) -> TestClient:
+def _client(tmp_path, llm: FakeLLMProvider, **overrides) -> TestClient:
     settings = Settings(
         DATA_DIR=tmp_path / "data",
         SEED_DIR=Settings().SEED_DIR,
         LLM_PROVIDER="fake",
         RATE_RUNS_PER_MIN_WORKSPACE=100,
         RATE_RUNS_PER_MIN_IP=100,
-    )
+    ).override(**overrides)
     app.state.service = Service(settings, llm=llm)
     return TestClient(app)
+
+
+def _activate_demo(client: TestClient) -> int:
+    res = client.post("/api/courses/demo")
+    assert res.status_code == 200, res.text
+    return res.json()["course_id"]
+
+
+def test_first_visit_is_empty_and_reset_returns_to_empty(tmp_path):
+    client = _client(tmp_path, FakeLLMProvider())
+    r1 = client.get("/api/state")
+    assert r1.status_code == 200
+    state = r1.json()
+    assert state["empty"] is True
+    assert state["course"] is None
+    assert state["documents"] == []
+    assert state["examples"] == []
+    assert state["summary"] is None
+    assert state["plan"] is None
+    assert state["probe"] is None
+    assert state["courses"] == []
+    assert state["active_course_id"] is None
+    assert state["needs_upload"] is True
+    assert "apply to a new problem" not in json.dumps(state)
+    cookie = r1.cookies.get("study_copilot_ws")
+    assert cookie
+
+    # Explicitly opening the demo or running the fact-checker is the only path
+    # that creates the demo course.
+    demo_id = _activate_demo(client)
+    demo = client.get("/api/state").json()
+    assert demo["empty"] is False
+    assert demo["course"]["id"] == demo_id
+    assert demo["course"]["is_demo"] == 1
+    assert len(demo["documents"]) == 4
+    assert demo["summary"]["verified"] is True
+    assert len(demo["summary"]["citations"]) == 4
+    assert demo["plan"]["version"] == 1
+    assert demo["examples"] == [
+        "Explain Asymptotic Analysis in your own words.",
+        "What are the key ideas in Sorting and Quicksort?",
+        "What are the most important details in Binary Search Trees and AVL Trees?",
+    ]
+    assert "apply to a new problem" not in json.dumps(demo)
+
+    reset = client.post("/api/reset")
+    assert reset.status_code == 200
+    assert reset.json()["course_id"] is None
+    after = client.get("/api/state").json()
+    assert after["empty"] is True
+    assert after["course"] is None
+    assert after["courses"] == []
+    assert after["documents"] == []
+
+
+def test_stale_workspace_cookie_recovers_after_data_reset(tmp_path):
+    """A stale cookie must be replaced, otherwise create/upload appears to vanish."""
+    client = _client(tmp_path, FakeLLMProvider())
+    client.cookies.set(
+        "study_copilot_ws",
+        "stale-token-after-render-restart",
+        domain="testserver.local",
+        path="/",
+    )
+    created = client.post("/api/courses", json={"title": "Cell Biology 101", "exam_date": None})
+    assert created.status_code == 200, created.text
+    course_id = created.json()["course_id"]
+    new_cookie = client.cookies.get("study_copilot_ws")
+    assert new_cookie and new_cookie != "stale-token-after-render-restart"
+    state = client.get("/api/state").json()
+    assert state["course"]["id"] == course_id
+    assert state["active_course_id"] == course_id
+
+    pdf = _pdf_bytes([
+        "Chapter 1: Photosynthesis",
+        "Photosynthesis converts light energy into chemical energy stored in glucose.",
+    ])
+    uploaded = client.post(
+        "/api/upload", files={"file": ("biology_photosynthesis.pdf", pdf)}
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    reloaded = client.get("/api/state").json()
+    assert reloaded["course"]["id"] == uploaded.json()["course_id"]
+    assert [d["id"] for d in reloaded["documents"]] == [uploaded.json()["document_id"]]
 
 
 def test_state_and_workspace_isolation(tmp_path):
     client = _client(tmp_path, FakeLLMProvider())
     r1 = client.get("/api/state")
     assert r1.status_code == 200
-    state = r1.json()
+    assert r1.json()["empty"] is True
+    cookie = r1.cookies.get("study_copilot_ws")
+    assert cookie
+    _activate_demo(client)
+    state = client.get("/api/state").json()
     assert len(state["documents"]) == 4
     assert [d["title"].split(":")[0] for d in state["documents"]] == [
         "Lecture 1", "Lecture 2", "Lecture 3", "Lecture 4"
@@ -79,17 +167,16 @@ def test_state_and_workspace_isolation(tmp_path):
     assert state["plan"]["version"] == 1
     assert isinstance(state["mastery"], list)
     assert state["examples"] == [
-        "Why can't Dijkstra's algorithm handle negative edge weights?",
-        "What is the time complexity of merge sort?",
-        "What does Big-O notation describe?",
+        "Explain Asymptotic Analysis in your own words.",
+        "What are the key ideas in Sorting and Quicksort?",
+        "What are the most important details in Binary Search Trees and AVL Trees?",
     ]
     assert state["summary"]["verified"] is True
     assert len(state["summary"]["citations"]) == 4
-    cookie = r1.cookies.get("study_copilot_ws")
-    assert cookie
-    # A different client with no cookie gets its own workspace
+    # A different client with no cookie gets its own empty workspace
     r2 = TestClient(app).get("/api/state")
     assert r2.cookies.get("study_copilot_ws") != cookie
+    assert r2.json()["empty"] is True
 
 
 def test_thin_end_to_end_ask_quiz_grade_probe(tmp_path):
@@ -106,6 +193,7 @@ def test_thin_end_to_end_ask_quiz_grade_probe(tmp_path):
     )
     client = _client(tmp_path, llm)
     assert client.get("/api/state").status_code == 200
+    _activate_demo(client)
 
     ask = client.post("/api/ask", json={"question": "What weights does Dijkstra need?"})
     assert ask.status_code == 200, ask.text
@@ -144,6 +232,7 @@ def test_demo_cache_avoids_llm_calls(tmp_path):
     )
     client = _client(tmp_path, llm)
     client.get("/api/state")
+    _activate_demo(client)
     payload = {"question": "What weights does Dijkstra need?"}
     first = client.post("/api/ask", json=payload)
     second = client.post("/api/ask", json=payload)
@@ -164,6 +253,7 @@ def test_rejected_grade_does_not_change_plan(tmp_path):
     )
     client = _client(tmp_path, llm)
     client.get("/api/state")
+    _activate_demo(client)
     qid = client.post("/api/quiz", json={"count": 2}).json()["questions"][0]["id"]
     before = client.get("/api/state").json()["plan"]["version"]
     result = client.post("/api/grade", json={"question_id": qid, "answer": "bad"})
@@ -179,6 +269,7 @@ def test_quota_exhausted_clear_message(tmp_path):
 
     client = _client(tmp_path, QuotaLLM())
     client.get("/api/state")
+    _activate_demo(client)
     resp = client.post("/api/ask", json={"question": "Dijkstra weights?"})
     assert resp.status_code == 429
     assert resp.json()["error"]["code"] == "QUOTA_EXCEEDED"
@@ -202,6 +293,8 @@ def test_non_cs_user_course_end_to_end(tmp_path):
     """Create course -> upload a non-CS PDF -> ask -> quiz -> grade -> plan update."""
     llm = FakeLLMProvider()
     client = _client(tmp_path, llm)
+    assert client.get("/api/state").json()["empty"] is True
+    _activate_demo(client)
     demo_state = client.get("/api/state").json()
     assert demo_state["course"]["is_demo"] == 1
     demo_doc_ids = {d["id"] for d in demo_state["documents"]}
@@ -261,8 +354,9 @@ def test_non_cs_user_course_end_to_end(tmp_path):
     assert state["examples"] == [
         "Explain Photosynthesis in your own words.",
         "What are the key ideas in Cellular Respiration?",
-        "How would you apply Photosynthesis to a new problem?",
+        "What are the most important details in Photosynthesis?",
     ]
+    assert "apply to a new problem" not in json.dumps(state)
     assert state["plan"]["version"] == 1
     assert state["plan"]["trigger"] == "upload"
     assert "Photosynthesis" in json.dumps(state["plan"]["schedule"])
@@ -430,6 +524,7 @@ def test_grade_rejects_non_integer_question_id(tmp_path):
 def test_upload_with_demo_active_creates_user_course_and_keeps_demo_untouched(tmp_path):
     llm = FakeLLMProvider()
     client = _client(tmp_path, llm)
+    _activate_demo(client)
     demo_state = client.get("/api/state").json()
     demo_course_id = demo_state["course"]["id"]
 
@@ -466,8 +561,9 @@ def test_upload_with_demo_active_creates_user_course_and_keeps_demo_untouched(tm
 
     assert client.post("/api/reset").json()["reset"] is True
     reset_state = client.get("/api/state").json()
-    assert reset_state["course"]["is_demo"] == 1
-    assert len(reset_state["documents"]) == 4
+    assert reset_state["empty"] is True
+    assert reset_state["course"] is None
+    assert reset_state["documents"] == []
 
 
 def test_topics_from_headings_or_one_validated_llm_call(tmp_path):
@@ -588,6 +684,7 @@ def test_upload_clears_demo_cache_and_hides_unverified_summary(tmp_path):
         ]
     )
     client = _client(tmp_path, llm)
+    _activate_demo(client)
     state = client.get("/api/state").json()
     demo_id = state["course"]["id"]
     payload = {"question": "What weights does Dijkstra need?"}
@@ -658,6 +755,8 @@ def test_latest_run_and_source_page_endpoints_are_workspace_scoped(tmp_path):
     assert "study_copilot_ws" not in early_latest.cookies
     assert client.get("/api/sources/doc_demo_graphs/pages/4").status_code == 404
 
+    assert client.get("/api/state").json()["empty"] is True
+    _activate_demo(client)
     state = client.get("/api/state").json()
     doc_id = next(d["id"] for d in state["documents"] if d["id"] == "doc_demo_graphs")
     assert client.get("/api/runs/latest").json()["run"] is None
@@ -704,6 +803,7 @@ def test_async_workflows_stream_trace_and_reuse_demo_cache(tmp_path):
     )
     client = _client(tmp_path, llm)
     assert client.get("/api/state").status_code == 200
+    _activate_demo(client)
 
     started = client.post("/api/ask?async=1", json={"question": "What weights does Dijkstra need?"})
     assert started.status_code == 200, started.text
@@ -712,7 +812,11 @@ def test_async_workflows_stream_trace_and_reuse_demo_cache(tmp_path):
     run = _wait_for_run(client, started.json()["run_id"])
     assert run["status"] == "succeeded", run
     assert run["result"]["answer"] == "Non-negative weights."
-    assert [e["agent"] for e in run["events"]] == ["Retrieval", "Retrieval", "Verifier"]
+    assert [e["agent"] for e in run["events"]] == [
+        "Retrieval", "Retrieval", "Verifier", "Orchestrator"
+    ]
+    assert run["events"][-1]["action"] == "model_used"
+    assert run["events"][-1]["summary"] == "Model: fake"
     assert all(e["status"] in {"ok", "supported", "rejected"} for e in run["events"])
 
     cached = client.post("/api/ask?async=1", json={"question": "What weights does Dijkstra need?"})
@@ -744,12 +848,14 @@ def test_async_workflows_stream_trace_and_reuse_demo_cache(tmp_path):
     assert [(e["action"], e["status"]) for e in probe_run["events"]] == [
         ("check_citation", "ok"),
         ("integrity_probe", "rejected"),
+        ("model_used", "ok"),
     ]
     calls_after_probe = len(llm._calls)
 
     # A second workspace reuses the deterministic demo probe result without LLM calls.
     other = TestClient(app)
     assert other.get("/api/state").status_code == 200
+    _activate_demo(other)
     other_probe = other.post("/api/probe?async=1")
     assert other_probe.status_code == 200, other_probe.text
     assert other_probe.json()["status"] == "succeeded"
@@ -765,6 +871,7 @@ def test_async_run_failure_is_recorded_for_polling(tmp_path):
 
     client = _client(tmp_path, QuotaLLM())
     assert client.get("/api/state").status_code == 200
+    _activate_demo(client)
     started = client.post("/api/ask?async=1", json={"question": "What weights does Dijkstra need?"})
     assert started.status_code == 200, started.text
     assert started.json()["status"] == "running"
@@ -823,6 +930,8 @@ def test_study_guide_pdf_export_includes_verified_material(tmp_path):
     assert early.status_code == 404
     assert "study_copilot_ws" not in early.cookies
 
+    client.get("/api/state")
+    _activate_demo(client)
     state = client.get("/api/state").json()
     assert state["summary"]["verified"] is True
     quiz = client.post("/api/quiz", json={"count": 2})

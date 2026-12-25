@@ -23,7 +23,7 @@
   --shadow: 0 2px 8px rgba(29, 33, 64, .08);
   --agent-orchestrator: #CBD5E1;
   --agent-retrieval: #00D4FF;
-  --agent-quiz: #FF47A3;
+  --agent-quiz: #7C8CF8;
   --agent-verifier: #16875A;
   --agent-planner: #C4B5FD;
 }
@@ -144,11 +144,14 @@ button:focus-visible, .example-chip:focus-visible { outline: 2px solid var(--foc
   width: 100%; margin-bottom: 4px; font-family: "Nunito Sans", sans-serif; font-weight: 700;
   padding: 7px 8px; font-size: 13px;
 }
-.needs-upload {
+.needs-upload, .empty-state-card {
   background: var(--cyan-soft); color: var(--ink); border: 1px solid var(--cyan); padding: 10px 12px; margin-bottom: 12px;
   border-radius: 8px; font-size: 14px;
 }
-.needs-upload p { margin: 4px 0 0; font-size: 13px; }
+.needs-upload p, .empty-state-card p { margin: 4px 0 0; font-size: 13px; }
+.empty-state-card .needs-actions { margin-top: 12px; }
+.fresh-highlight { animation: fresh-highlight 1.2s ease-out 2; outline: 3px solid var(--cyan); outline-offset: 2px; }
+@keyframes fresh-highlight { from { box-shadow: 0 0 0 5px rgba(0, 212, 255, .55); } to { box-shadow: 0 0 0 0 rgba(0, 212, 255, 0); } }
 .needs-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .demo-note {
   font-size: 11.5px; line-height: 1.45; color: var(--muted); background: var(--surface-soft);
@@ -173,8 +176,7 @@ button:focus-visible, .example-chip:focus-visible { outline: 2px solid var(--foc
 .form-feedback.info { color: var(--ink); border-color: var(--cyan); background: var(--cyan-soft); }
 .new-course-form { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 16px; }
 .shortcut-status { min-height: 16px; color: var(--ink) !important; font-size: 12px !important; }
-.guide-card .primary-btn { width: 100%; margin-top: 4px; }
-.probe-switch-wrap { margin: 6px 0; }
+.guide-card .btn-link { width: 100%; margin-top: 4px; }
 
 .doc-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
 .doc-card {
@@ -283,6 +285,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 2px
 @keyframes stamp-land { from { transform: scale(1.08); opacity: .2; } to { transform: scale(1); opacity: 1; } }
 
 .tool-card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--surface); }
+.trace-card { border-color: var(--cyan); }
 .tool-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .tool-head h3 { margin: 0; font-size: 15px; }
 .tool-card h4 { margin-top: 12px; }

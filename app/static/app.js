@@ -257,7 +257,16 @@ function countdownText(examDate) {
 function renderCourses(state) {
   const select = $("course-select");
   clear(select);
-  for (const course of state.courses || []) {
+  const courses = state.courses || [];
+  if (!courses.length) {
+    const option = el("option", "No course yet");
+    option.value = "";
+    select.appendChild(option);
+    select.disabled = true;
+    return;
+  }
+  select.disabled = false;
+  for (const course of courses) {
     const count = `${course.document_count} PDF${course.document_count === 1 ? "" : "s"}`;
     const label = course.is_demo ? `Demo course · ${count}` : `${course.title} · ${count}`;
     const option = el("option", label);
@@ -303,6 +312,16 @@ function setTraceExpanded(expanded) {
   btn.setAttribute("aria-expanded", expanded ? "true" : "false");
   btn.textContent = expanded ? "Hide full timeline" : "Show full timeline";
 }
+function highlightAndReveal(node, scroll) {
+  if (!node) return;
+  document.querySelectorAll(".fresh-highlight").forEach((n) => n.classList.remove("fresh-highlight"));
+  node.classList.remove("fresh-highlight");
+  node.classList.add("fresh-highlight");
+  if (scroll !== false && node.scrollIntoView) {
+    node.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  window.setTimeout(() => node.classList.remove("fresh-highlight"), 4000);
+}
 function clearTrace() {
   pollSeq += 1;
   if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
@@ -314,59 +333,73 @@ function clearTrace() {
 }
 function renderState(state) {
   lastState = state;
+  const isEmpty = Boolean(state.empty || !state.course);
   const docs = state.documents || [];
   const limits = state.limits || {};
   const maxMb = Math.max(1, Math.round((limits.max_upload_bytes || 10485760) / 1048576));
   const maxDocs = limits.max_docs_per_course || 5;
+  const examples = isEmpty ? [] : (state.examples || []);
   setDocLabels(docs);
   renderCourses(state);
-  renderSummary(state.summary);
-  renderExamples(state.examples || []);
-  $("course-title").textContent = state.course.title;
-  $("exam-date").textContent = state.course.exam_date ? `Exam: ${state.course.exam_date}` : "No exam date set";
-  $("countdown").textContent = countdownText(state.course.exam_date);
+  renderSummary(isEmpty ? null : state.summary);
+  renderExamples(examples);
+  $("suggested-wrap").classList.toggle("hidden", !examples.length);
+  $("empty-state").classList.toggle("hidden", !isEmpty);
+  if (isEmpty) {
+    $("course-title").textContent = "No course yet";
+    $("exam-date").textContent = "Upload your own PDF or try the demo course.";
+    $("countdown").textContent = "Exam date not set";
+  } else {
+    $("course-title").textContent = state.course.title;
+    $("exam-date").textContent = state.course.exam_date ? `Exam: ${state.course.exam_date}` : "No exam date set";
+    $("countdown").textContent = countdownText(state.course.exam_date);
+  }
   const needsUpload = Boolean(state.needs_upload);
-  const isDemo = Boolean(state.course.is_demo);
-  $("needs-upload").classList.toggle("hidden", !needsUpload);
-  $("ask-btn").disabled = needsUpload;
-  $("quiz-btn").disabled = needsUpload;
+  const isDemo = Boolean(state.course && state.course.is_demo);
+  $("needs-upload").classList.toggle("hidden", isEmpty || !needsUpload);
+  $("ask-btn").disabled = isEmpty || needsUpload;
+  $("quiz-btn").disabled = isEmpty || needsUpload;
+  // Pink is reserved for the single main action: Ask my notes once a course is
+  // open, or Upload your PDF on the first-visit empty state.
+  $("ask-btn").className = isEmpty ? "secondary-btn" : "primary-btn";
 
-  $("upload-target-hint").textContent = isDemo
-    ? "Starts a new course of your own"
-    : "Adds to the active course";
-  $("upload-help").textContent = isDemo
-    ? "Uploading while the demo is active creates your own course and leaves the demo untouched."
-    : `Adds to ${state.course.title} (${docs.length}/${maxDocs} sources).`;
+  if (isEmpty) {
+    $("upload-target-hint").textContent = "Starts a new course";
+    $("upload-help").textContent = "Uploading creates a new course with this PDF as its first source.";
+  } else if (isDemo) {
+    $("upload-target-hint").textContent = "Starts a new course of your own";
+    $("upload-help").textContent = "Uploading while the demo is active creates your own course and leaves the demo untouched.";
+  } else {
+    $("upload-target-hint").textContent = "Adds to the active course";
+    $("upload-help").textContent = `Adds to ${state.course.title} (${docs.length}/${maxDocs} sources).`;
+  }
   if (!$("upload-file").files || !$("upload-file").files.length) {
     $("upload-file-name").textContent = `Choose a text-based PDF up to ${maxMb} MB.`;
   }
 
-  for (const id of ["source-guide-link", "guide-download"]) {
-    const link = $(id);
-    link.classList.toggle("is-disabled", needsUpload);
-    link.setAttribute("aria-disabled", needsUpload ? "true" : "false");
-    link.href = needsUpload ? "#" : "/api/export/study-guide.pdf";
-  }
-  $("guide-hint").textContent = needsUpload
+  const guideLink = $("guide-download");
+  const guideDisabled = isEmpty || needsUpload;
+  guideLink.classList.toggle("is-disabled", guideDisabled);
+  guideLink.setAttribute("aria-disabled", guideDisabled ? "true" : "false");
+  guideLink.href = guideDisabled ? "#" : "/api/export/study-guide.pdf";
+  $("guide-hint").textContent = guideDisabled
     ? "Upload a PDF to build a printable study guide from verified course material."
     : `Printable study guide for ${state.course.title}: verified summary, key quotes, your plan and practice questions.`;
 
   const probeAvailable = Boolean(state.probe);
-  $("probe-btn").disabled = !probeAvailable;
-  $("chat-probe-shortcut").disabled = !probeAvailable;
-  $("probe-switch-wrap").classList.toggle("hidden", probeAvailable);
-  $("probe-switch-demo").disabled = probeAvailable;
+  $("probe-btn").disabled = false;
+  $("chat-probe-shortcut").disabled = false;
   $("probe-hint").textContent = probeAvailable
     ? ""
-    : "The fact-checker test uses the demo course. Switch to the demo course to run it here.";
+    : "Runs on the demo course — clicking switches to it automatically.";
   $("chat-probe-shortcut").title = probeAvailable
     ? ""
-    : "Switch to the demo course to run the fact-checker probe.";
-  if (!probeAvailable) {
-    $("chat-probe-status").textContent =
-      "Available on the demo course — use “Switch to demo course and test” in Study tools.";
-  } else if ($("chat-probe-status").textContent.startsWith("Available on the demo course")) {
-    $("chat-probe-status").textContent = "";
+    : "Click to switch to the demo course and run the fact-checker probe.";
+  const chatProbeStatus = $("chat-probe-status");
+  if (!probeAvailable && !chatProbeStatus.textContent) {
+    chatProbeStatus.textContent = "Runs on the demo course — clicking switches to it automatically.";
+  } else if (probeAvailable && chatProbeStatus.textContent.startsWith("Runs on the demo course")) {
+    chatProbeStatus.textContent = "";
   }
 
   const list = $("document-list");
@@ -376,6 +409,7 @@ function renderState(state) {
   }
   for (const d of docs) {
     const card = el("div", undefined, "doc-card");
+    card.dataset.docId = d.id;
     const m = /Lecture\s+(\d+)/i.exec(d.title || "");
     card.classList.add(m && d.is_demo ? `tab-${(Number(m[1]) - 1) % 4}` : "tab-upload");
     card.appendChild(icon("File", "doc-icon"));
@@ -462,6 +496,7 @@ function renderTrace(run) {
   if (run.status === "running") {
     const last = events[events.length - 1];
     status.classList.add("is-running");
+    setTraceExpanded(true);
     status.textContent = last
       ? `Checking… ${last.from_agent ? `${last.from_agent} → ` : ""}${last.agent} · ${last.action}`
       : "Checking… starting the agent run";
@@ -570,6 +605,7 @@ function pollRun(runId, onRun) {
 function startWorkflow(path, options, onRun) {
   return api(path, options).then((res) => {
     if (res && res.status === "running" && res.run_id) {
+      renderTrace({ status: "running", events: [] });
       return pollRun(res.run_id, onRun);
     }
     if (res && res.status === "succeeded" && res.result) {
@@ -734,7 +770,7 @@ function renderQuizSummary(area) {
     review.appendChild(item);
   }
   done.appendChild(review);
-  const retake = el("button", "Retake this quiz", "primary-btn");
+  const retake = el("button", "Retake this quiz", "secondary-btn");
   retake.type = "button";
   retake.addEventListener("click", () => {
     quizState = { questions, index: 0, results: {} };
@@ -780,7 +816,7 @@ function renderQuizCard() {
   input.rows = 7;
   input.placeholder = "Write your answer using ideas from the notes…";
   input.required = true;
-  const btn = el("button", "Check my answer", "primary-btn quiz-submit");
+  const btn = el("button", "Check my answer", "secondary-btn quiz-submit");
   btn.type = "submit";
   const loading = loadingBar("Checking your answer against the rubric…");
   loading.classList.add("hidden");
@@ -858,7 +894,7 @@ function renderQuizCard() {
         }
       }
       const last = quizState.index + 1 >= quizState.questions.length;
-      const next = el("button", last ? "Finish quiz" : "Next question", "primary-btn next-btn");
+      const next = el("button", last ? "Finish quiz" : "Next question", "secondary-btn next-btn");
       next.type = "button";
       next.addEventListener("click", () => { quizState.index += 1; renderQuizCard(); });
       out.appendChild(next);
@@ -1034,11 +1070,16 @@ function renderCachedProbeTrace(res) {
   const status = $("trace-status");
   status.textContent = "Checked · cached demo result (same probe already passed the verifier)";
 }
+async function activateDemo() {
+  await api("/api/courses/demo", { method: "POST" });
+  resetWorkViews();
+  await refreshState();
+}
 async function runProbe(options = {}) {
   const mobile = window.matchMedia("(max-width: 1080px)").matches;
   if (mobile) setMobileView("tools");
   const loading = $("probe-loading");
-  const buttons = [$("probe-btn"), $("chat-probe-shortcut"), $("probe-switch-demo")];
+  const buttons = [$("probe-btn"), $("chat-probe-shortcut")];
   buttons.forEach((b) => { if (b) b.disabled = true; });
   loading.classList.remove("hidden");
   const box = $("probe-result");
@@ -1047,10 +1088,16 @@ async function runProbe(options = {}) {
   box.appendChild(bar);
   const chatStatus = $("chat-probe-status");
   const started = Date.now();
-  chatStatus.textContent = "Fact-checker test started. Live progress is in Study tools.";
   const liveMain = liveLabel(loading.querySelector(".loading-label"), "Starting the fact-checker");
   const liveBox = liveLabel(bar.querySelector(".loading-label"), "Starting the fact-checker");
   try {
+    // The fact-checker always runs on the demo course, so clicking it from an
+    // empty or user course switches the workspace to the demo first.
+    if (!lastState || !lastState.probe) {
+      chatStatus.textContent = "Switching to the demo course for the fact-checker…";
+      await activateDemo();
+    }
+    chatStatus.textContent = "Fact-checker test started. Live progress is in Study tools.";
     const res = await startWorkflow(
       "/api/probe?async=1",
       { method: "POST" },
@@ -1089,27 +1136,12 @@ async function runProbe(options = {}) {
     liveBox.stop();
     loading.querySelector(".loading-label").textContent = "SCANNING…";
     loading.classList.add("hidden");
-    const allowed = Boolean(lastState && lastState.probe);
-    $("probe-btn").disabled = !allowed;
-    $("chat-probe-shortcut").disabled = !allowed;
-    $("probe-switch-demo").disabled = allowed;
+    $("probe-btn").disabled = false;
+    $("chat-probe-shortcut").disabled = false;
   }
 }
 $("probe-btn").addEventListener("click", () => runProbe());
 $("chat-probe-shortcut").addEventListener("click", () => runProbe({ fromChat: true }));
-$("probe-switch-demo").addEventListener("click", async () => {
-  const demo = ((lastState && lastState.courses) || []).find((c) => c.is_demo);
-  if (!demo) {
-    notice("The demo course is not available. Try resetting the demo.");
-    return;
-  }
-  try {
-    await selectCourse(demo.id);
-    await runProbe();
-  } catch (err) {
-    if (err && !err.noticed && !err.superseded) notice(err.message || "Could not switch to the demo course.");
-  }
-});
 $("upload-file").addEventListener("change", () => {
   const file = $("upload-file").files[0];
   const limits = (lastState && lastState.limits) || {};
@@ -1173,7 +1205,11 @@ $("upload-form").addEventListener("submit", async (ev) => {
       : "Uploaded, but a verified summary is not available yet — chat, quizzes and the study plan are ready.";
     showFeedback("upload-feedback", `Added “${data.title}” (${pages}).${created} ${summaryNote}`, "ok");
     await refreshState();
-    if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("chat");
+    if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("sources");
+    const card = Array.from(document.querySelectorAll(".doc-card")).find(
+      (node) => node.dataset.docId === data.document_id,
+    );
+    highlightAndReveal(card || $("upload-feedback"));
   } catch (err) {
     const message = "Upload failed. Check your connection and try again.";
     notice(message);
@@ -1214,7 +1250,8 @@ $("course-form").addEventListener("submit", async (ev) => {
       `Created “${created.title}”. Upload a PDF in Sources to add material and unlock chat, quizzes and your study guide.`,
       "ok",
     );
-    $("upload-file").focus();
+    if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("sources");
+    highlightAndReveal($("source-head"));
   } catch (err) {
     const message = err && err.message ? err.message : "Could not create the course.";
     showFeedback("course-feedback", message, "error");
@@ -1237,36 +1274,35 @@ $("reset-btn").addEventListener("click", async () => {
     await api("/api/reset", { method: "POST" });
     resetWorkViews();
     await refreshState();
+    if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("chat");
+    highlightAndReveal($("empty-state"));
   } catch (err) {
-    if (err && !err.noticed) notice(err.message || "Could not reset the demo.");
+    if (err && !err.noticed) notice(err.message || "Could not reset the workspace.");
   }
 });
-$("needs-upload-btn").addEventListener("click", () => {
+function chooseUpload() {
   if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("sources");
   $("upload-form").scrollIntoView({ block: "center", behavior: "smooth" });
   $("upload-file").focus();
-});
-$("needs-demo-btn").addEventListener("click", async () => {
-  const demo = ((lastState && lastState.courses) || []).find((c) => c.is_demo);
-  if (!demo) {
-    notice("The demo course is not available. Try Reset demo in Sources.");
-    return;
-  }
+}
+$("empty-upload-btn").addEventListener("click", chooseUpload);
+$("needs-upload-btn").addEventListener("click", chooseUpload);
+async function chooseDemo() {
   try {
-    await selectCourse(demo.id);
+    await activateDemo();
     if (window.matchMedia("(max-width: 1080px)").matches) setMobileView("chat");
   } catch (err) {
     if (err && !err.noticed) notice(err.message || "Could not switch to the demo course.");
   }
-});
-for (const id of ["source-guide-link", "guide-download"]) {
-  $(id).addEventListener("click", (ev) => {
-    if (lastState && lastState.needs_upload) {
-      ev.preventDefault();
-      notice("Upload a PDF first so there is verified material to put in your study guide.");
-    }
-  });
 }
+$("empty-demo-btn").addEventListener("click", chooseDemo);
+$("needs-demo-btn").addEventListener("click", chooseDemo);
+$("guide-download").addEventListener("click", (ev) => {
+  if (lastState && (lastState.empty || !lastState.course || lastState.needs_upload)) {
+    ev.preventDefault();
+    notice("Upload a PDF or open the demo course first so there is verified material for your study guide.");
+  }
+});
 $("notice").addEventListener("click", clearNotice);
 $("close-modal").addEventListener("click", () => $("source-modal").close());
 $("source-modal").addEventListener("click", (ev) => {
