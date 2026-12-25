@@ -1479,7 +1479,6 @@ class Service:
         course_id = self._require_course(workspace_id)
         self._require_documents(course_id)
         count = min(6, max(self.settings.QUIZ_MIN_QUESTIONS, count or self.settings.QUIZ_DEFAULT_QUESTIONS))
-        cache_key = ("quiz", course_id, count, focus_weak)
 
         def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
             conn = self.db.connect()
@@ -1648,8 +1647,11 @@ class Service:
                 "dropped": len(rejected),
             }
 
+        # Quizzes intentionally bypass the shared demo cache: each quiz persists
+        # workspace-owned question IDs and must reflect current mastery for
+        # focus_weak requests, so cached drafts from another workspace cannot be reused.
         return self._execute(
-            workspace_id, course_id, "quiz", work, cache_key, async_mode=async_mode
+            workspace_id, course_id, "quiz", work, async_mode=async_mode
         )
 
     def grade(

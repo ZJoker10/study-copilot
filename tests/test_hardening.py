@@ -3,6 +3,7 @@
 import json
 import time
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
@@ -13,13 +14,14 @@ from app.contracts import (
     GradeDraft,
     GroundedAnswer,
     JudgeVerdict,
+    QuestionBatch,
     QuestionDraft,
     RubricCriterion,
     RubricResult,
 )
 from app.llm.fake import FakeLLMProvider
 from app.main import app
-from app.services import Service
+from app.services import AppError, Service
 
 GOOD = Citation(
     doc_id="doc_demo_graphs",
@@ -368,3 +370,72 @@ def test_judge_rejected_grade_exposes_judge_issues_without_saving(tmp_path):
     assert [event["attempt"] for event in verify_events] == [1, 2]
     assert all(event["details"]["judge_issues"] == judge_issues for event in verify_events)
     assert any(event["action"] == "withhold_grade" for event in run["events"])
+
+
+def test_quiz_is_workspace_scoped_and_not_stale_for_focus_weak(tmp_path):
+    """Quizzes must never reuse another workspace's question IDs or stale mastery."""
+    batch = QuestionBatch(questions=[QUESTION, QUESTION2])
+    verdict = BatchJudgeVerdict(
+        verdicts=[
+            BatchJudgeItem(index=0, verdict="supported", issues=[]),
+            BatchJudgeItem(index=1, verdict="supported", issues=[]),
+        ]
+    )
+    llm = FakeLLMProvider(
+        generation_items=[
+            batch, verdict,  # workspace A quiz
+            batch, verdict,  # workspace B quiz
+            GRADE, JudgeVerdict(verdict="supported", issues=[]),  # grade A
+            batch, verdict,  # A focus_weak after mastery changed
+        ]
+    )
+    settings = Settings(
+        DATA_DIR=tmp_path / "data",
+        SEED_DIR=Settings().SEED_DIR,
+        LLM_PROVIDER="fake",
+        RATE_RUNS_PER_MIN_WORKSPACE=1000,
+        RATE_RUNS_PER_MIN_IP=1000,
+        RATE_UPLOADS_PER_10MIN_IP=1000,
+    )
+    svc = Service(settings, llm=llm)
+    ws_a, _, _ = svc.get_or_create_workspace(None)
+    ws_b, _, _ = svc.get_or_create_workspace(None)
+    svc.activate_demo(ws_a)
+    svc.activate_demo(ws_b)
+
+    quiz_a = svc.quiz(ws_a, count=2)
+    quiz_b = svc.quiz(ws_b, count=2)
+    assert quiz_a["cached"] is False and quiz_b["cached"] is False
+    assert quiz_a["quiz_id"] != quiz_b["quiz_id"]
+    ids_a = {q["id"] for q in quiz_a["questions"]}
+    ids_b = {q["id"] for q in quiz_b["questions"]}
+    assert ids_a.isdisjoint(ids_b)
+
+    # B's question IDs must not be gradeable from A, and A's must grade cleanly.
+    calls_before_grade = len(llm._calls)
+    with pytest.raises(AppError) as exc:
+        svc.grade(ws_a, min(ids_b), "All edge weights must be non-negative.")
+    assert exc.value.status_code == 404
+    assert len(llm._calls) == calls_before_grade
+    graded = svc.grade(ws_a, min(ids_a), "All edge weights must be non-negative.")
+    assert graded["saved"] is True
+
+    # focus_weak reflects new mastery instead of returning a cached quiz.
+    conn = svc.db.connect()
+    try:
+        topic_id = conn.execute(
+            "SELECT id FROM topics WHERE course_id = ? ORDER BY position LIMIT 1",
+            (svc.default_course(ws_a),),
+        ).fetchone()["id"]
+        conn.execute(
+            "INSERT INTO mastery (course_id, topic, attempts, points_earned, "
+            "points_possible, updated_at) VALUES (?, ?, 1, 0, 10, ?)",
+            (svc.default_course(ws_a), topic_id, svc.db.utcnow()),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    calls_before_weak = len(llm._calls)
+    weak_quiz = svc.quiz(ws_a, count=2, focus_weak=True)
+    assert weak_quiz["cached"] is False
+    assert len(llm._calls) - calls_before_weak == 2
