@@ -5,7 +5,7 @@ For a timed click-by-click rehearsal sheet with spoken lines and expected screen
 ## Setup
 
 1. Open https://study-copilot-xd5s.onrender.com/. The preloaded **CS 210: Algorithms & Data Structures** demo course is restored on startup with four original lecture PDFs and an exam date 10 days out. First load can take about a minute on Render's free tier.
-2. Point out the three-pane source notebook: **Sources** on the left (course selector, PDFs, upload, create course), **Study chat** in the middle (verified course summary, three suggested questions, fixed question box at the bottom), and **Study tools** on the right (Quiz, Study plan, Test the fact-checker, How this was checked). On mobile these are three tabs.
+2. Point out the three-pane source notebook: **Sources** on the left (course selector, PDFs, upload, create course, study-guide download), **Study chat** in the middle (verified course summary, three suggested questions, fixed question box at the bottom), and **Study tools** on the right (Study guide PDF, Quiz, Study plan, Test the fact-checker, How this was checked). On mobile these are three tabs.
 3. Note the calmer Y2K styling: soft 1px borders, pink only for primary actions, pixel font only in the app name.
 
 ## 0. Course summary and citations (~20s)
@@ -27,7 +27,9 @@ For a timed click-by-click rehearsal sheet with spoken lines and expected screen
 - Type a wrong answer on purpose (for example **"Any weights work, including negative ones."**) and click **Check my answer**.
 - Point out the large **SCORE 0 / 2**, the **GRADE VERIFIED** stamp, and the scope note **"This checks the grading, not whether your answer was right."**
 - Show **What was missing** and **Where to read**, then click **Next question** (a rejected grade would not be saved and would show RETRY).
+- Finish the quiz to show the end-of-quiz summary: verified total, per-question review, and **Retake this quiz**.
 - In **Study plan**, show the new plan version, the plain-English reason, and **What moved after the quiz** with signed minute deltas.
+- In **Study guide PDF**, click **Download summary PDF** to show the printable study guide built from verified material.
 
 ## 3. Study plan (~25s)
 
@@ -36,17 +38,17 @@ For a timed click-by-click rehearsal sheet with spoken lines and expected screen
 ## 4. Test the fact-checker (~30s)
 
 - In **Study tools → SYSTEM_SCAN.EXE** (or the chat shortcut), say clearly that this uses a **deliberately false claim** paired with a real quoted sentence through the real pipeline (not a staged natural failure).
-- Click **Test the fact-checker**.
+- Click **Test the fact-checker**. The chat shortcut switches to Study tools immediately and shows live progress while the run executes.
 - Show the **REJECTED** stamp with the judge's issue (`unsupported`): deterministic quote checking passed, so the independent LLM judge caught the contradiction.
-- Open the citation to show the quote is real and highlighted; open **How this was checked → Show full timeline** to see `integrity_probe`.
+- Open the citation to show the quote is real and highlighted; open **How this was checked → Show full timeline** to see `check_citation` and `integrity_probe`.
 
 ## 5. Your own PDFs and reset (~20s)
 
 - In **Sources**, create a course (title + optional exam date), or upload a text-based PDF while the demo is active: this starts a separate course and leaves the demo untouched.
-- The upload makes at most one LLM call for the checked course summary/topics; the summary is hidden if verification fails. Suggested questions are built from that course's topics with no extra LLM calls.
-- Invalid uploads show a clear error such as "File does not start with %PDF magic bytes."
+- The upload makes at most one LLM call for the checked course summary/topics; the summary is hidden if verification fails, and a deterministic extractive summary is used if the overview call is unavailable. Suggested questions are built from that course's topics with no extra LLM calls.
+- Invalid uploads show a clear inline error such as "File does not start with %PDF magic bytes."
 - Switch courses with the selector. Click **Reset demo** to restore the preloaded demo course and clear cached demo results; your own courses stay in the selector.
 
 ## Quota and latency note
 
-If the Groq FREE tier quota is exhausted, the app shows a clear `QUOTA_EXCEEDED` message with `Retry-After`, and cached demo answers and quizzes remain available. On the FREE tier the budget is ~12–14 full uncached demo runs/day (10 RPM / 100 RPD / 8K TPM / 200K TPD). Uncached answers can take 20–30 seconds when the free-tier model queue is busy; a progress bar is shown while waiting.
+If the Groq FREE tier quota is exhausted, the app shows a clear `QUOTA_EXCEEDED` message with `Retry-After`, and cached demo answers and quizzes remain available. On the FREE tier the budget is ~12–14 full uncached demo runs/day (10 RPM / 100 RPD / 8K TPM / 200K TPD). Uncached answers can take 20–30 seconds when the free-tier model queue is busy; live progress and elapsed time are shown while waiting.
