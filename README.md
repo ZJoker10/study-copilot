@@ -2,9 +2,7 @@
 
 **Evidence-Gated AI Study Assistant.**
 
-Study Copilot turns lecture PDFs into cited answers, checked practice quizzes and grading, an adaptive study plan, and a printable study guide. Generated educational content must pass evidence checks before it is presented or saved.
-
-**[Try the live app → https://study-copilot-xd5s.onrender.com/](https://study-copilot-xd5s.onrender.com/)** · **[Watch the 2:14 walkthrough → https://youtu.be/UOUmSUlr9lo](https://youtu.be/UOUmSUlr9lo)** · **[Source on GitHub →](https://github.com/ZJoker10/study-copilot)**
+A ForgeHacks December 2026 submission. Study Copilot turns lecture PDFs into cited answers, checked practice quizzes and grading, an adaptive study plan, and a printable study guide. Generated educational content must pass evidence checks before it is presented or saved.
 
 - **Source-grounded answers with citations and quote highlighting.** Ask questions against your PDFs, then open numbered citations to the exact source page with the supporting sentence highlighted.
 - **Evidence-verified quizzes and grading.** Questions carry rubrics and citations; grades show the score, a **GRADE VERIFIED** stamp, what was missed, and where to read. Rejected grades are not saved.
@@ -12,11 +10,13 @@ Study Copilot turns lecture PDFs into cited answers, checked practice quizzes an
 
 **Why the Evidence Gate is different.** Verification is a gate in the workflow, not a warning label. A draft must pass deterministic checks and, where applicable, a fresh-context LLM judge before it can be shown or saved. If it fails, it gets a bounded repair attempt; if it still fails, the answer is withheld, the quiz question is dropped, or the grade is refused. Every acceptance, rejection, repair, and withholding decision is recorded in a structured trace.
 
-> **Free-tier demo note:** The live app runs on Render's free tier, so it may take about a minute to wake after inactivity. Model calls can also wait through free-tier rate-limit retries; the UI shows live progress and trace updates while work is in flight.
+> **Free-tier rate-limit note:** Model calls can wait through free-tier rate-limit retries; the UI shows live progress and trace updates while work is in flight.
 
-## Try it in 60 seconds: watch the gate reject a false claim
+## Try the fact-checker in 60 seconds
 
-1. Open the [live app](https://study-copilot-xd5s.onrender.com/). It starts on an empty screen with **Upload your PDF** and **Try the demo course**; the demo never auto-loads.
+Run the app locally first (see [Run locally](#run-locally)), then:
+
+1. Open `http://localhost:8000`. The app starts on an empty screen with **Upload your PDF** and **Try the demo course**; the demo never auto-loads.
 2. Click **Try the demo course** (or **Test the fact-checker**, which switches to the demo automatically). The **CS 210: Algorithms & Data Structures** demo course loads with four lecture PDFs.
 3. In **Study tools**, click **Test the fact-checker**. It sends a deliberately false claim ("Dijkstra's algorithm remains correct on graphs with negative edge weights…") with a real quoted sentence from Lecture 4, page 4 through the same verification pipeline as a real answer.
 4. The deterministic quote check passes because the quote is really on the page. The independent judge catches that the quote contradicts the claim, and the card shows **REJECTED** with the judge's issue. Click citation **[1]** to open the source page with the quoted sentence highlighted.
@@ -48,10 +48,10 @@ Answers, quiz questions, and grades go through the full gate. Course summaries a
 
 **What the checks prove — and what they do not.** Deterministic checks prove that a quoted string exists on the cited page and belongs to the active course; they do not prove semantic entailment. Semantic support is the fresh-context LLM judge's job, and the judge is model-dependent: it can miss an unsupported claim or over-reject a valid repair. Grading is fail-closed for mechanical and judge-detected errors, not a guarantee of human-equivalent grading.
 
-- **Course summaries** use deterministic quote, length, and course-scope checks only (no LLM judge and no repair). The UI labels them **“Cited quotes checked verbatim,”** not semantically verified.
+- **Course summaries** use deterministic quote, length, and course-scope checks only (no LLM judge and no repair). The UI labels them **"Cited quotes checked verbatim,"** not semantically verified.
 - **The fact-checker probe** runs the deterministic quote check plus one judge call and no repair. It uses a real quote with a deliberately false claim, so the probe demonstrates the judgment layer rather than a pre-broken citation.
 
-The goal is to make unsupported output harder to present and every verification decision inspectable and testable — not to claim perfect accuracy or “zero hallucinations.”
+The goal is to make unsupported output harder to present and every verification decision inspectable and testable — not to claim perfect accuracy or "zero hallucinations."
 
 ## Architecture
 
@@ -73,7 +73,7 @@ graph TD
     PLN --> DB
     DB --> SEED["Shared read-only demo course seed"]
 
-    classDef Primary fill:#00ffff,color:#000,stroke:#080d1a
+    classDef Primary fill:#080d1a,color:#00ffff,stroke:#080d1a
     classDef Gateway fill:#ee82ff,color:#fff,stroke:#080d1a
     classDef DataLayer fill:#ff1493,color:#fff,stroke:#080d1a
     classDef External fill:#444,color:#ccc,stroke:#666
@@ -100,7 +100,7 @@ The five agent roles and the study-guide exporter are plain Python modules, not 
 | **Retrieval** (`app/agents/retrieval.py`) | FTS5 BM25 keyword search over page-aware chunks with a LIKE fallback, course isolation, and untrusted-source wrapping. No embeddings API. |
 | **Quiz** (`app/agents/quiz.py`) | Drafts grounded quiz questions with rubrics and citations using validated structured output; repairs each rejected draft once; grades and repairs student answers. |
 | **Verifier** (`app/agents/verifier.py`) | Normalized verbatim quote-on-page and claim-citation checks, course-scoped citations, and rubric arithmetic first, then a fresh-context LLM judge. Skips the judge when deterministic checks fail. Checks summaries deterministically (quote presence, length, and scope only) and judges the fact-checker probe. |
-| **Planner** (`app/agents/planner.py`) | Pure Python mastery-weighted, largest-remainder allocation over 1–14 days; every day sums to exactly 60 minutes with a 5-minute topic floor when it fits, deterministic plan diff, plain-English “why it changed” text, and transactional replan. No LLM calls. |
+| **Planner** (`app/agents/planner.py`) | Pure Python mastery-weighted, largest-remainder allocation over 1–14 days; every day sums to exactly 60 minutes with a 5-minute topic floor when it fits, deterministic plan diff, plain-English "why it changed" text, and transactional replan. No LLM calls. |
 | **Orchestrator** (`app/services.py`) | Anonymous workspace cookie, active-course selection, explicit demo activation (never auto-loads), PDF uploads with derived topics, background run execution with live trace updates, persisted trace events, run wall-clock deadline, bounded LRU demo cache, rate limits, and friendly quota/error mapping. |
 | **Study guide export** (`app/export.py`) | Deterministic reportlab PDF from stored verified summary, checked quotes, source excerpts, mastery, plan, sources, and practice questions. No LLM calls. |
 
@@ -110,17 +110,17 @@ The five agent roles and the study-guide exporter are plain Python modules, not 
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp .env.example .env          # set GROQ_API_KEY (or GEMINI_API_KEY with LLM_PROVIDER=gemini)
-.venv/bin/python scripts/build_demo_course.py
+env -u PYTHONPATH .venv/bin/python scripts/build_demo_course.py
 env -u PYTHONPATH .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-Open `http://localhost:8000`; the health check is at `/health` or `/healthz`. The app loads `.env` automatically at startup without overriding existing environment variables. Unset `PYTHONPATH` locally so inherited ROS 2 Jazzy paths do not load `launch_testing` pytest plugins.
+Open `http://localhost:8000`; the health check is at `/health` or `/healthz`. The app loads `.env` automatically at startup without overriding existing environment variables. If your environment sets `PYTHONPATH` with incompatible plugins (for example ROS 2 Jazzy's `launch_testing` pytest plugin), unset it for the commands above.
 
 ### Environment variables
 
 See `.env.example` for the full list. Key variables:
 
-- **Provider:** `LLM_PROVIDER` (`groq`, `gemini`, or `fake`), `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-120b` default in code/`render.yaml`), `GROQ_FALLBACK_MODEL` (`openai/gpt-oss-20b`), `GEMINI_API_KEY`.
+- **Provider:** `LLM_PROVIDER` (`groq`, `gemini`, or `fake`), `GROQ_API_KEY`, `GROQ_MODEL` (`openai/gpt-oss-120b` default), `GROQ_FALLBACK_MODEL` (`openai/gpt-oss-20b`), `GEMINI_API_KEY`, `GEMINI_MODEL`.
 - **Verification and limits:** `VERIFY_MAX_ATTEMPTS=2`, `RUN_DEADLINE_S=120`, `MAX_UPLOAD_BYTES=52428800`, `DEMO_CACHE_MAX_ENTRIES=128`, `DEMO_DAYS_UNTIL_EXAM=10`.
 - **Deployment and storage:** `COOKIE_SECURE`, `TRUST_PROXY`, `ALLOWED_ORIGINS`, `DATA_DIR`, `SEED_DIR`.
 
@@ -128,9 +128,8 @@ See `.env.example` for the full list. Key variables:
 
 ```bash
 env -u PYTHONPATH .venv/bin/python -m pytest -q
-env -u PYTHONPATH .venv/bin/ruff check .
+.venv/bin/ruff check .
 node --check app/static/app.js
-env -u PYTHONPATH .venv/bin/python scripts/build_demo_course.py
 
 # Deterministic offline evaluation (synthetic FakeLLMProvider guardrail checks)
 env -u PYTHONPATH .venv/bin/python -m tests.evaluation.run_evaluation \
@@ -150,63 +149,99 @@ CI (`.github/workflows/ci.yml`) runs `ruff check .` and `python -m pytest -q` on
 
 ## Evidence
 
-Measured results only. Synthetic evaluation, local Fake-provider tests, and live Groq observations are kept separate.
+Measured results only. Synthetic evaluation and local Fake-provider tests are kept separate from any live-model observations.
 
 | Evidence | Result | Scope / details |
 |---|---|---|
-| **Automated test suite** | **98 passed**; Ruff clean; `node --check app/static/app.js` clean | Local audited app/test code `381c800` on Python 3.12; one upstream Starlette deprecation warning. Covers contracts, migrations, retrieval, verifier gates, planner budgets, API workflows, uploads, provider fallback, quiz repair, async runs, security, UI truthfulness, atomic grade rollback/idempotency, and the evaluation wrapper. GitHub Actions runs the lint and test gates. |
+| **Automated test suite** | **101 passed**; Ruff clean; `node --check app/static/app.js` clean | Verified locally on Python 3.12; one upstream Starlette deprecation warning. Covers contracts, migrations, retrieval, verifier gates, planner budgets, API workflows, uploads, provider fallback, quiz repair, async runs, security hardening (including malformed-JSON 400 handling and Gemini key-in-header), UI truthfulness, atomic grade rollback/idempotency, and the evaluation wrapper. GitHub Actions runs the lint and test gates. See [docs/FORGEHACKS_TEST_REPORT.md](docs/FORGEHACKS_TEST_REPORT.md). |
 | **Synthetic evaluation** | **36 / 36 checks across 8 scenarios**; JSON and Markdown reports reproduced byte-for-byte | Offline `FakeLLMProvider` checks against the real service, SQLite schema, verifier, and planner code. Measures guardrail and workflow invariants — **not live-model accuracy or latency**. See [docs/EVALUATION.md](docs/EVALUATION.md) and [tests/evaluation/latest_report.md](tests/evaluation/latest_report.md). |
-| **Local real-PDF browser E2E** | Passed on desktop 1440×1000 and mobile 390×844 with no console, page, network, or HTTP errors | Source-driven Fake provider, not live Groq. Uploaded two real lecture PDFs through the UI, verified a summary, asked and highlighted a cited source, generated and graded a 2-question quiz, reloaded the persisted quiz, and verified labeled demo-cache reuse. |
-| **Fresh incognito live E2E on the deployed app** | Passed: probe **REJECTED**, grounded ask **VERIFIED** with source highlight, 2-question quiz checked, wrong answer graded **0 / 6 · GRADE VERIFIED** with plan v2, study-guide PDF downloaded, reset to empty-first; zero console/page/network/HTTP errors | Real Groq, one small demo-course run on deployed build `373a050` (app/test code `381c800`); observed live model `openai/gpt-oss-20b`. Small-sample demonstration, not a benchmark; uploaded-PDF flows were not re-run live. See [docs/LIVE_E2E_2026-12-26.md](docs/LIVE_E2E_2026-12-26.md) and the [raw log](docs/evidence/live_walkthrough_2026-12-26.json). |
-| **Narrated live walkthrough** | **2:13.6**; unedited live capture plus a 5-second closing evidence card; public on YouTube | 1440×1000 H.264, 25 fps, AAC narration. The recording banner shows the live URL, build label, and observed model; the voiceover narrates visible actions. Watch at https://youtu.be/UOUmSUlr9lo. |
+| **ForgeHacks browser smoke (Chromium)** | **11 real screenshots captured** at 1440×900 and 390×844 with zero console/page errors | Empty landing → demo course → grounded merge-sort answer + citation modal → probe `REJECTED` → 2-question quiz with one `GRADE VERIFIED` and one `GRADE NOT VERIFIED` grade → summary → trace → adaptive plan → mobile landing. Uses the dev-only deterministic demo provider (`scripts/dev_demo_server.py`); production UI and code paths are unchanged. |
+| **Local real-PDF browser E2E** | Passed on desktop 1440×1000 and mobile 390×844 with no console, page, network, or HTTP errors | Earlier baseline run with a source-driven Fake provider, not live Groq. Uploaded two real lecture PDFs through the UI, verified a summary, asked and highlighted a cited source, generated and graded a 2-question quiz, reloaded the persisted quiz, and verified labeled demo-cache reuse. |
 
-Reproduce the local checks with the commands in [Tests and evaluation](#tests-and-evaluation). Detailed test, deployment, and historical live-model observations are in [docs/OVERNIGHT_FINAL_AUDIT.md](docs/OVERNIGHT_FINAL_AUDIT.md).
+Reproduce the local checks with the commands in [Tests and evaluation](#tests-and-evaluation).
 
-[![CI](https://github.com/ZJoker10/study-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/ZJoker10/study-copilot/actions/workflows/ci.yml)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-## Screenshots from the live app
+## Screenshots
 
-![Fact-checker rejecting a deliberately false claim with a real quote](docs/fact-checker-rejection.png)
+All screenshots below are real renders captured from the running app with the deterministic local demo provider (`scripts/dev_demo_server.py`, dev-only) — not mockups. The same UI is served in production; only the LLM provider differs.
 
-*The fact-checker rejects a deliberately false claim paired with a real PDF quote.*
+![ForgeHacks landing page — EMBER/INFERNO identity](docs/evidence/forgehacks/landing-screenshot.png)
 
-![Study plan version change after a wrong quiz answer, showing signed minute deltas and mastery](docs/plan-change.png)
+*New ForgeHacks-facing landing page with EMBER/INFERNO visual identity: deep charcoal background, molten orange accents, warm off-white text, and verification state labels.*
 
-*A verified quiz grade updates topic mastery and produces a new study-plan version with signed minute changes.*
+![ForgeHacks course workspace — demo course loaded](docs/evidence/forgehacks/workspace-screenshot.png)
 
-Additional live-walkthrough frames used for the Devpost gallery — hero fact-checker rejection, cited source highlight, quiz, grade and plan, plan, demo desk, and empty-first start — are in [docs/evidence/devpost_screenshots/](docs/evidence/devpost_screenshots/).
+*Course workspace with demo PDFs, Sources panel, Study chat, and Study tools in the EMBER/INFERNO theme. Verification states use warm green (verified), hot coral (rejected), pending amber, and neutral grey.*
+
+![Grounded answer with citation preview](docs/evidence/forgehacks/answer-citation.png)
+
+*Grounded answer with a verified stamp, numbered citations, and a hover quote preview. The Evidence Gate trace shows retrieval, drafting, and verification steps.*
+
+![Citation highlight in the source page](docs/evidence/forgehacks/citation-highlight-modal.png)
+
+*Clicking a citation opens the source page with the verbatim quote highlighted in bright amber.*
+
+![Evidence Gate rejection of the fact-checker probe](docs/evidence/forgehacks/evidence-gate-rejection.png)
+
+*The fact-checker probe sends a deliberately false claim with a real quote. The verifier rejects it with a **REJECTED** stamp and explains the contradiction.*
+
+![Quiz — verified grade](docs/evidence/forgehacks/quiz-grade-verified.png)
+
+*Verified quiz grade with **GRADE VERIFIED** warm green stamp, rubric feedback, and plan update.*
+
+![Quiz — rejected grade](docs/evidence/forgehacks/quiz-grade-rejected.png)
+
+*Rejected quiz grade with **GRADE NOT VERIFIED** coral/red stamp. The grade was not saved and did not change mastery or the plan.*
+
+![Quiz summary — verified and rejected](docs/evidence/forgehacks/quiz-summary.png)
+
+*Quiz summary counts only verified grades. Rejected or skipped questions are left out of the verified total.*
+
+![Verification trace timeline](docs/evidence/forgehacks/verification-trace.png)
+
+*Structured trace timeline showing the bounded repair attempt and fail-closed withholding when the judge rejects a grade.*
+
+![Adaptive study plan with topic mastery and day-by-day timeline](docs/evidence/forgehacks/study-plan.png)
+
+*Adaptive study plan with verified topic mastery bars, day-by-day minute allocation, and plain-English reasons for plan changes.*
+
+![Mobile landing page](docs/evidence/forgehacks/mobile-landing.png)
+
+*Responsive mobile layout at 390×844 with pane tabs and the same core workflows.*
+
+![ForgeHacks identity/logo/wordmark/favicon](docs/evidence/forgehacks/forgehacks-identity.svg)
+
+*ForgeHacks December 2026 EMBER/INFERNO identity: wordmark, emblem, and verification state chips. A rendered 1200×630 thumbnail is at [docs/evidence/forgehacks/forgehacks-thumbnail.png](docs/evidence/forgehacks/forgehacks-thumbnail.png).*
 
 ## Limitations
 
-- **Render free tier uses ephemeral disk:** uploaded PDFs, workspace state, and the SQLite database are wiped on restart or redeploy. The demo course is restored from `seed/demo_course.json` at startup but appears in a workspace only after explicit **Try the demo course** or **Test the fact-checker** activation.
+- **Ephemeral hosting:** uploaded PDFs, workspace state, and the SQLite database live on local disk. On hosts with ephemeral storage (such as a free-tier web service like the included `render.yaml` target), they are wiped on restart or redeploy. The demo course is restored from `seed/demo_course.json` at startup but appears in a workspace only after explicit **Try the demo course** or **Test the fact-checker** activation.
 - **Keyword retrieval only:** FTS5 BM25 matches keywords; there is no semantic or embedding-based search, so questions must share useful terms with the notes or be rephrased. Scanned images without an extractable text layer are rejected rather than OCR'd.
-- **Anonymous workspaces:** an HttpOnly cookie isolates each browser workspace, with per-workspace and per-IP rate limits. There are no accounts, payments, or long-term storage. Do not upload confidential documents to the public deployment. Resetting a workspace clears that workspace's courses, uploads, plans, runs, and saved state; other workspaces are untouched.
+- **Anonymous workspaces:** an HttpOnly cookie isolates each browser workspace, with per-workspace and per-IP rate limits. There are no accounts, payments, or long-term storage. Do not upload confidential documents to a public deployment. Resetting a workspace clears that workspace's courses, uploads, plans, runs, and saved state; other workspaces are untouched.
 - **Single-process prototype limits:** the run worker pool (`MAX_WORKERS=2`), rate-limit buckets, and demo cache are process-local; SQLite and uploads live on local disk. Horizontal scaling would need shared persistence, a durable job queue/cache/rate limiter, and retention cleanup (no cleanup job exists yet).
 - **Runs have a deadline, not cancellation:** `RUN_DEADLINE_S` fails a run closed, but there is no user-triggered cancel endpoint, and queued work can wait behind two workers.
 - **Verification limits:** deterministic quote checks do not prove semantic truth; the LLM judge is model-dependent and can miss unsupported claims or over-reject valid repairs. Course summaries use deterministic quote/length/scope checks only. Grading is fail-closed for mechanical and judge-detected errors, not a guarantee of human-equivalent grading.
-- **Live evidence scope:** the deployed live E2E covered one small demo-course flow (one probe, one ask, one 2-question quiz, one graded answer, plan, export, reset), not a benchmark. Uploaded-PDF flows were tested locally with the Fake provider, not re-run live on Render.
 - **Free-tier latency and quota:** multi-call workflows can wait through 429 retries, return fewer verified quiz questions than requested, or show `QUOTA_EXCEEDED` if retries are exhausted. The fact-checker probe needs a live judge call; on a cold or quota-exhausted instance it shows an error rather than faking a rejection.
-- **Deployment model configuration:** live traces observed `openai/gpt-oss-20b` while `render.yaml` declares `openai/gpt-oss-120b` with a `20b` fallback; the Render environment was not inspected.
-- **Video availability:** the walkthrough was verified public and playable when checked logged out; visibility can change, so recheck it before relying on it.
+- **Model configuration:** code defaults to Groq `openai/gpt-oss-120b` with `openai/gpt-oss-20b` fallback on persistent 429; the actual model depends on the environment variables set at deployment. Google Gemini is an optional env-switchable provider. `FakeLLMProvider` is a deterministic test-only provider.
 
-## Project history and documentation
-
-The last audited application/test code is commit `381c800`; later commits are documentation-only. The live E2E and walkthrough ran on deployed build `373a050`, whose application/test code matches `381c800`. The audit documents below are point-in-time records and some predate the final YouTube publication; use the live links at the top of this README for current app and video access. The prepared organizer eligibility email draft (`docs/ORGANIZER_EMAIL_DRAFT.eml`) remains unsent in this environment, no organizer reply is stored in the repository, and the entrant reports eligibility is resolved.
+## Documentation
 
 | Document | What it covers |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Detailed architecture, Mermaid diagrams, verification flow, data model, orchestration, security, and scaling limits |
 | [docs/EVALUATION.md](docs/EVALUATION.md) | Offline deterministic evaluation methodology and results (labeled synthetic; not live-model accuracy) |
-| [docs/LIVE_E2E_2026-12-26.md](docs/LIVE_E2E_2026-12-26.md) | Live incognito E2E report, timings, observed model, and links to the raw evidence |
-| [docs/OVERNIGHT_FINAL_AUDIT.md](docs/OVERNIGHT_FINAL_AUDIT.md) | Final audit of the tested build, Git/deployment history, local and live test evidence, and remaining limitations |
-| [docs/COMPETITION_REQUIREMENTS.md](docs/COMPETITION_REQUIREMENTS.md) | Official rules, eligibility and original-build record, and organizer questions |
-| [docs/SUBMISSION_CHECKLIST.md](docs/SUBMISSION_CHECKLIST.md) | Deliverable status, attribution, and Devpost field notes |
-| [docs/DEVPOST_SUBMISSION.md](docs/DEVPOST_SUBMISSION.md) | Devpost submission narrative and field copy |
-| [docs/DEVPOST_FINAL_CHECKLIST.md](docs/DEVPOST_FINAL_CHECKLIST.md) | Final verification snapshot and pre-submit checklist |
-
-Additional competition materials: [docs/COMPETITION_AUDIT.md](docs/COMPETITION_AUDIT.md), [docs/COMPETITION_PITCH.md](docs/COMPETITION_PITCH.md), and [docs/COMPETITION_DEMO_SCRIPT.md](docs/COMPETITION_DEMO_SCRIPT.md). Older planning notes (`docs/WRITEUP.md`, `docs/SUBMISSION.md`, `docs/DEMO_SCRIPT.md`, `docs/VIDEO_REHEARSAL.md`) and `docs/FINAL_SUBMISSION_AUDIT.md` are retained as historical archives.
+| [tests/evaluation/latest_report.md](tests/evaluation/latest_report.md) | Human-readable per-check results from the deterministic evaluation suite |
+| [docs/FORGEHACKS_RULES_AND_ELIGIBILITY.md](docs/FORGEHACKS_RULES_AND_ELIGIBILITY.md) | Official ForgeHacks December 2026 rules, eligibility, and reuse disclosure |
+| [docs/FORGEHACKS_BASELINE.md](docs/FORGEHACKS_BASELINE.md) | Pre-change git state, test baselines, seed inventory, and UI/docs evidence |
+| [docs/FORGEHACKS_SUBMISSION.md](docs/FORGEHACKS_SUBMISSION.md) | Submission preparation checklist and requirements |
+| [docs/FORGEHACKS_FINAL_CHECKLIST.md](docs/FORGEHACKS_FINAL_CHECKLIST.md) | Final verification before submission |
+| [docs/FORGEHACKS_TEST_REPORT.md](docs/FORGEHACKS_TEST_REPORT.md) | Test execution and results summary |
+| [docs/FORGEHACKS_DEMO_SCRIPT.md](docs/FORGEHACKS_DEMO_SCRIPT.md) | Demo video script and storyboard |
+| [docs/FORGEHACKS_SECURITY_AUDIT.md](docs/FORGEHACKS_SECURITY_AUDIT.md) | Security and hardening audit, fixes applied, and honest limitations |
+| [docs/FORGEHACKS_READINESS_REPORT.md](docs/FORGEHACKS_READINESS_REPORT.md) | Final readiness status and remaining actions |
+| [docs/archive/README.md](docs/archive/README.md) | Historical Zyrelyx-era records (not active ForgeHacks material) |
 
 ## Third-party libraries and models
 
@@ -223,9 +258,9 @@ Additional competition materials: [docs/COMPETITION_AUDIT.md](docs/COMPETITION_A
 | SQLite + FTS5 | Python stdlib `sqlite3` | Persistence and keyword retrieval |
 | pytest, ruff | dev | Tests and linting |
 | Google Fonts | Nunito Sans, Space Mono, Press Start 2P | Frontend typography via `fonts.googleapis.com` / `fonts.gstatic.com` |
-| Render | free web service (`render.yaml`) | Hosting |
-| GitHub + GitHub Actions | `.github/workflows/ci.yml` | Source hosting and CI |
+| Render | `render.yaml` | Optional deployment template |
+| GitHub Actions | `.github/workflows/ci.yml` | Lint and test CI |
 
-**Models (remote APIs only, no local weights):** Groq is the default provider (`openai/gpt-oss-120b` declared in code/`render.yaml`, with `openai/gpt-oss-20b` fallback on persistent 429). Live traces from the recorded deployment observed **`openai/gpt-oss-20b`**; the Render environment was not inspected. Google Gemini `gemini-3.5-flash-lite` is an optional env-switchable provider and was not used in the live demo. `FakeLLMProvider` is a deterministic test-only provider for offline tests and evaluation. No embeddings model or vector database is used in the retrieval path.
+**Models (remote APIs only, no local weights):** Groq is the default provider (`openai/gpt-oss-120b` default with `openai/gpt-oss-20b` fallback on persistent 429). Google Gemini `gemini-3.5-flash-lite` is an optional env-switchable provider. `FakeLLMProvider` is a deterministic test-only provider for offline tests and evaluation. No embeddings model or vector database is used in the retrieval path.
 
-All application code, prompts, UI icons, and the four CS 210 demo lectures (Markdown sources and reportlab-generated PDFs in `seed/`) are original work, released under the [MIT License](LICENSE). Third-party components are credited in [docs/SUBMISSION_CHECKLIST.md §5](docs/SUBMISSION_CHECKLIST.md).
+All application code, prompts, UI icons, and the four CS 210 demo lectures (Markdown sources and reportlab-generated PDFs in `seed/`) are original work, released under the [MIT License](LICENSE). Third-party components retain their own licenses; Python dependencies are pinned in `requirements.txt` and listed in `pyproject.toml`.

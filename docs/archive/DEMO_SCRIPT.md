@@ -1,5 +1,7 @@
 # Demo Script (~3 minutes)
 
+> **Historical archive — Zyrelyx Global AI Hackathon 2026, not active ForgeHacks December 2026 material.** See [README.md](README.md) in this folder for the active ForgeHacks documentation. Links to removed competition-era docs are not maintained.
+
 > **Historical archive (superseded for the Zyrelyx submission).** This older script predates the empty-first/reset lifecycle and structured traces. Use [COMPETITION_DEMO_SCRIPT.md](COMPETITION_DEMO_SCRIPT.md) for the final timed walkthrough.
 
 For a timed click-by-click rehearsal sheet with spoken lines and expected screen states, see [VIDEO_REHEARSAL.md](VIDEO_REHEARSAL.md) (also archived).

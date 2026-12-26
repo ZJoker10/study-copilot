@@ -1,5 +1,7 @@
 # Study Copilot — Final Adversarial Review
 
+> **Historical archive — Zyrelyx Global AI Hackathon 2026, not active ForgeHacks December 2026 material.** See [README.md](README.md) in this folder for the active ForgeHacks documentation. Links to removed competition-era docs are not maintained.
+
 > **Historical record — current state is in [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md).** The review below covers through `49da1d5` (92 tests). Subsequent commit `381c800` adds full-gate quiz-repair verification, atomic/idempotent grade persistence, sanitized internal errors, safe `/health` build id, and truthful UI/trace fixes (98 tests); `381c800` is pushed to `origin/competition/zyrelyx` and `origin/main`, CI passed, and Render deployment of `381c800` was verified via `/health` at 2026-12-26 00:22 UTC plus read-only checks (live-Groq E2E not rerun).
 
 **Original review date:** 2026-12-25. **Updated:** 2026-12-26 (H2/H3 addendum below; superseded by the overnight final audit for `381c800`).

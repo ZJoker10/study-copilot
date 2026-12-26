@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630" role="img" aria-label="Study Copilot — ForgeHacks December 2026 identity">
+  <defs>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#ff6b35" stroke-opacity="0.07" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="glow" cx="18%" cy="18%" r="70%">
+      <stop offset="0%" stop-color="#ff6b35" stop-opacity="0.22"/>
+      <stop offset="55%" stop-color="#ff6b35" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#0a0a0a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="emberLine" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ff6b35"/>
+      <stop offset="55%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#e53e3e"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="630" fill="#0a0a0a"/>
+  <rect width="1200" height="630" fill="url(#grid)"/>
+  <rect width="1200" height="630" fill="url(#glow)"/>
+
+  <!-- Emblem -->
+  <g transform="translate(72 64)">
+    <rect width="104" height="104" rx="22" fill="#ff6b35"/>
+    <g fill="#0a0a0a" shape-rendering="crispEdges" transform="translate(20 20) scale(4)">
+      <rect x="6" y="6" width="4" height="4"/>
+      <rect x="1" y="1" width="3" height="3"/><rect x="12" y="1" width="3" height="3"/>
+      <rect x="1" y="12" width="3" height="3"/><rect x="12" y="12" width="3" height="3"/>
+      <rect x="4" y="4" width="2" height="2"/><rect x="10" y="4" width="2" height="2"/>
+      <rect x="4" y="10" width="2" height="2"/><rect x="10" y="10" width="2" height="2"/>
+    </g>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="204" y="112" fill="#f0f0f0" font-family="'Press Start 2P', 'Space Mono', monospace" font-size="38" letter-spacing="1">STUDY COPILOT</text>
+  <text x="206" y="152" fill="#a0a0a0" font-family="'Nunito Sans', system-ui, sans-serif" font-size="24">Evidence-gated exam prep</text>
+
+  <!-- Event label -->
+  <rect x="72" y="224" width="356" height="40" rx="8" fill="#1e1e1e" stroke="#ff6b35" stroke-width="1.5"/>
+  <text x="92" y="251" fill="#ff6b35" font-family="'Space Mono', monospace" font-size="16" font-weight="700" letter-spacing="1.5">FORGEHACKS · DECEMBER 2026</text>
+
+  <!-- Headline -->
+  <text x="72" y="340" fill="#f0f0f0" font-family="'Nunito Sans', system-ui, sans-serif" font-size="46" font-weight="700">Cited answers. Verified quizzes.</text>
+  <text x="72" y="396" fill="#f0f0f0" font-family="'Nunito Sans', system-ui, sans-serif" font-size="46" font-weight="700">Adaptive study plan.</text>
+  <text x="72" y="446" fill="#a0a0a0" font-family="'Nunito Sans', system-ui, sans-serif" font-size="22">Unverified output is withheld, not shown or saved.</text>
+
+  <!-- Verification chips -->
+  <g font-family="'Space Mono', monospace" font-size="15" font-weight="700">
+    <rect x="72" y="492" width="170" height="44" rx="8" fill="rgba(72,187,120,0.12)" stroke="#48bb78" stroke-width="1.5"/>
+    <circle cx="94" cy="514" r="5" fill="#48bb78"/>
+    <text x="110" y="520" fill="#48bb78">VERIFIED</text>
+
+    <rect x="258" y="492" width="170" height="44" rx="8" fill="rgba(229,62,62,0.12)" stroke="#e53e3e" stroke-width="1.5"/>
+    <circle cx="280" cy="514" r="5" fill="#e53e3e"/>
+    <text x="296" y="520" fill="#e53e3e">REJECTED</text>
+
+    <rect x="444" y="492" width="170" height="44" rx="8" fill="rgba(251,191,36,0.12)" stroke="#fbbf24" stroke-width="1.5"/>
+    <circle cx="466" cy="514" r="5" fill="#fbbf24"/>
+    <text x="482" y="520" fill="#fbbf24">PENDING</text>
+  </g>
+
+  <!-- Ember line -->
+  <rect x="72" y="574" width="1056" height="3" rx="1.5" fill="url(#emberLine)"/>
+  <text x="72" y="606" fill="#7a7a7a" font-family="'Space Mono', monospace" font-size="14">PDF → cited answers → checked quiz → graded mastery → adaptive plan → printable study guide</text>
+</svg>

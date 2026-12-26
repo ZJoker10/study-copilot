@@ -1,5 +1,7 @@
 # Study Copilot — Devpost Submission
 
+> **Historical archive — Zyrelyx Global AI Hackathon 2026, not active ForgeHacks December 2026 material.** See [README.md](README.md) in this folder for the active ForgeHacks documentation. Links to removed competition-era docs are not maintained.
+
 > **Historical archive (superseded for the Zyrelyx submission).** This draft predates the final competition package, contains older test counts (69), and describes the live `main` build rather than the hardened competition branch. Use [COMPETITION_PITCH.md](COMPETITION_PITCH.md), [ARCHITECTURE.md](ARCHITECTURE.md), [EVALUATION.md](EVALUATION.md), and [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md) as the authoritative Devpost source material.
 
 **Tagline:** Exam prep that fact-checks itself

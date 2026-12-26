@@ -361,7 +361,7 @@ function renderState(state) {
   $("needs-upload").classList.toggle("hidden", isEmpty || !needsUpload);
   $("ask-btn").disabled = isEmpty || needsUpload;
   $("quiz-btn").disabled = isEmpty || needsUpload;
-  // Pink is reserved for the single main action: Ask my notes once a course is
+  // Molten orange is reserved for the single main action: Ask my notes once a course is
   // open, or Upload your PDF on the first-visit empty state.
   $("ask-btn").className = isEmpty ? "secondary-btn" : "primary-btn";
 

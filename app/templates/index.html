@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Study Copilot — Exam prep that fact-checks itself</title>
+  <title>Study Copilot — Evidence-gated exam prep</title>
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700&family=Press+Start+2P&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
@@ -28,7 +30,7 @@
       <rect x="1" y="3" width="2" height="10"/><rect x="13" y="3" width="2" height="10"/>
       <rect x="6" y="4" width="4" height="2"/><rect x="10" y="6" width="2" height="2"/>
       <rect x="8" y="8" width="2" height="2"/><rect x="7" y="10" width="2" height="2"/>
-      <rect x="7" y="12" width="2" height="1"/>
+      <rect x="7" y="12" width="2" height="2"/>
     </symbol>
     <symbol id="icon-verifier" viewBox="0 0 16 16">
       <rect x="5" y="1" width="6" height="2"/><rect x="3" y="3" width="2" height="7"/>
@@ -70,8 +72,8 @@
     <div class="brand">
       <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 16 16" shape-rendering="crispEdges"><use href="#icon-orchestrator"/></svg></span>
       <div>
-        <h1>STUDY_COPILOT.EXE</h1>
-        <p class="tagline">Exam prep that fact-checks itself</p>
+        <h1>STUDY COPILOT</h1>
+        <p class="tagline">Evidence-gated exam prep</p>
       </div>
     </div>
     <div class="header-actions">
@@ -250,11 +252,10 @@
         <section class="tool-card system-scan-window" aria-label="Test the fact-checker">
           <div class="tool-head scan-title">
             <svg class="panel-icon" viewBox="0 0 16 16" aria-hidden="true"><use href="#icon-scan"/></svg>
-            <h3>SYSTEM_SCAN.EXE</h3>
+            <h3>Evidence Gate probe</h3>
           </div>
           <h4>Test the fact-checker</h4>
           <p class="section-hint">Send a deliberately false claim with a real quote through the verifier to see it catch the contradiction.</p>
-          <p class="load-note">Cached demo runs return immediately; a live free-tier call can take a minute or more when busy. Progress appears below and in How this was checked.</p>
           <p id="probe-hint" class="muted"></p>
           <button id="probe-btn" type="button" class="secondary-btn">Test the fact-checker</button>
           <div id="probe-loading" class="retro-loading hidden" role="status" aria-live="polite">
@@ -269,7 +270,7 @@
 
   <dialog id="source-modal" class="source-modal" aria-labelledby="source-title">
     <div class="modal-head">
-      <span class="modal-kicker">Source page</span>
+      <span class="modal-kicker">Source passage</span>
       <button id="close-modal" type="button" class="ghost-btn">Close</button>
     </div>
     <div class="modal-body">

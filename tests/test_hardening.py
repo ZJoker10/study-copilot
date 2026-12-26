@@ -748,3 +748,54 @@ def test_state_exposes_latest_quiz_for_reload_restore(tmp_path):
     ids = [q["id"] for q in state["questions"]]
     assert len(ids) == 2 and len(set(ids)) == 2
     assert qid in ids
+
+
+def test_malformed_or_non_object_json_bodies_return_400(tmp_path):
+    """Bad JSON must be a bounded 400 error, never an unhandled 500."""
+    client = _client(tmp_path)
+    assert client.get("/api/state").status_code == 200
+    _activate_demo(client)
+    paths = (
+        "/api/ask",
+        "/api/quiz",
+        "/api/grade",
+        "/api/plan",
+        "/api/courses",
+        "/api/courses/select",
+    )
+    for path in paths:
+        malformed = client.post(
+            path,
+            content="{not json",
+            headers={"Content-Type": "application/json"},
+        )
+        assert malformed.status_code == 400, (path, malformed.text)
+        assert malformed.json()["error"]["code"] == "BAD_JSON"
+        assert malformed.json()["error"]["message"] == "Request body must be valid JSON."
+
+        non_object = client.post(path, json=["not", "an", "object"])
+        assert non_object.status_code == 400, (path, non_object.text)
+        assert non_object.json()["error"]["code"] == "BAD_JSON"
+        assert non_object.json()["error"]["message"] == "Request body must be a JSON object."
+
+    # None of the malformed requests created a run or mutated the workspace.
+    assert client.get("/api/runs/latest").json()["run"] is None
+    assert client.get("/api/state").json()["empty"] is False
+
+
+def test_question_and_answer_length_limits_follow_active_settings(tmp_path):
+    client = _client(tmp_path, MAX_QUESTION_CHARS=12, MAX_ANSWER_CHARS=12)
+    assert client.get("/api/state").status_code == 200
+    _activate_demo(client)
+
+    too_long_question = client.post("/api/ask", json={"question": "x" * 13})
+    assert too_long_question.status_code == 400
+    assert too_long_question.json()["error"]["code"] == "BAD_QUESTION"
+    assert "12" in too_long_question.json()["error"]["message"]
+
+    too_long_answer = client.post(
+        "/api/grade", json={"question_id": 1, "answer": "y" * 13}
+    )
+    assert too_long_answer.status_code == 400
+    assert too_long_answer.json()["error"]["code"] == "BAD_ANSWER"
+    assert "12" in too_long_answer.json()["error"]["message"]

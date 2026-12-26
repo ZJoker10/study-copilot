@@ -1,5 +1,7 @@
 # Study Copilot — 3-Minute Video Rehearsal Checklist
 
+> **Historical archive — Zyrelyx Global AI Hackathon 2026, not active ForgeHacks December 2026 material.** See [README.md](README.md) in this folder for the active ForgeHacks documentation. Links to removed competition-era docs are not maintained.
+
 > **Historical archive (superseded for the Zyrelyx submission).** This rehearsal sheet assumes the demo auto-loads and refers to the removed **Reset demo** label. The current empty-first UI uses **Upload your PDF**, **Try the demo course**, and **Reset workspace**; use [COMPETITION_DEMO_SCRIPT.md](COMPETITION_DEMO_SCRIPT.md) instead.
 
 Target length: **2:50–3:00**. Record at 1440×900, 100% zoom, default light theme, with browser notifications off and the bookmarks bar hidden.

@@ -1,5 +1,7 @@
 # Study Copilot — Devpost Submission
 
+> **Historical archive — Zyrelyx Global AI Hackathon 2026, not active ForgeHacks December 2026 material.** See [README.md](README.md) in this folder for the active ForgeHacks documentation. Links to removed competition-era docs are not maintained.
+
 **Event:** Zyrelyx Global AI Hackathon 2026<br>
 **Prepared:** 2026-12-26<br>
 **Status:** Copy-paste-ready submission narrative and field copy. The live app and walkthrough video have been verified publicly accessible; complete the remaining manual items in [`DEVPOST_FINAL_CHECKLIST.md`](DEVPOST_FINAL_CHECKLIST.md) (team fields, eligibility confirmation, screenshot upload, final logged-out spot-check) before submitting.

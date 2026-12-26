@@ -148,8 +148,13 @@ class GeminiProvider(BaseLLM):
 
         for attempt in range(1 + max_retries):
             try:
-                url = f"{self._base_url}/models/{self._model}:generateContent?x-goog-api-key={self._api_key}"
-                resp = self._client.post(url, json=payload, timeout=self._settings.LLM_TIMEOUT_S)
+                url = f"{self._base_url}/models/{self._model}:generateContent"
+                resp = self._client.post(
+                    url,
+                    headers={"x-goog-api-key": self._api_key},
+                    json=payload,
+                    timeout=self._settings.LLM_TIMEOUT_S,
+                )
                 # Check for HTTP errors
                 if resp.status_code == 429:
                     # Rate limit: may have Retry-After header
@@ -294,8 +299,13 @@ class GeminiProvider(BaseLLM):
 
             for attempt in range(1 + max_retries):
                 try:
-                    url = f"{self._base_url}/models/{self._embedding_model}:batchEmbedContents?x-goog-api-key={self._api_key}"
-                    resp = self._client.post(url, json=payload, timeout=self._settings.LLM_TIMEOUT_S)
+                    url = f"{self._base_url}/models/{self._embedding_model}:batchEmbedContents"
+                    resp = self._client.post(
+                        url,
+                        headers={"x-goog-api-key": self._api_key},
+                        json=payload,
+                        timeout=self._settings.LLM_TIMEOUT_S,
+                    )
 
                     if resp.status_code == 429:
                         if attempt < max_retries:

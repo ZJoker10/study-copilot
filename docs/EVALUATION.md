@@ -1,6 +1,6 @@
 # Study Copilot — Evaluation
 
-> Current code status (2026-12-26): the authoritative final audit is [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md), covering pushed code commit `381c800` (98 pytest tests, Ruff clean, JS syntax clean, same 36/36 byte-identical synthetic evaluation). Render deployment of `381c800` was verified via `/health` at 2026-12-26 00:22 UTC and read-only checks; deployed build `373a050` (app/test code identical to `381c800`) passed a fresh incognito live-LLM E2E at 00:36–00:38 UTC with observed live model `openai/gpt-oss-20b` and zero browser/network errors ([LIVE_E2E_2026-12-26.md](LIVE_E2E_2026-12-26.md)). The live-model notes below remain historical local observations on earlier commits/`49da1d5` and are separate from this synthetic guardrail evaluation.
+> Current code status: 101 pytest tests passing, Ruff clean, JS syntax clean, and the same 36/36 byte-identical synthetic evaluation. The live-model notes below remain historical local observations and are separate from this synthetic guardrail evaluation.
 
 This document describes the offline evaluation suite in `tests/evaluation/` and
 what its results do and do not show.
@@ -83,11 +83,10 @@ reported because fake-provider timings are not meaningful.
 ## Relationship to the automated test suite
 
 The evaluation suite is a separate, readable summary layer on top of the normal
-automated tests (`tests/test_*.py`, 92 tests as of 2026-12-26), which cover the
-same invariants plus API, UI-copy, upload, provider fallback and output-budget
-classification, per-draft quiz repair, migration, and security edge cases. The
-evaluation runner and its pytest wrapper are included in the normal `pytest`
-run.
+automated tests (`tests/test_*.py`, 101 tests), which cover the same invariants
+plus API, UI-copy, upload, provider fallback and output-budget classification,
+per-draft quiz repair, migration, and security edge cases. The evaluation
+runner and its pytest wrapper are included in the normal `pytest` run.
 
 ## What is not measured here
 
@@ -96,8 +95,7 @@ run.
   the system's response is designed to withhold or reject it, and the
   deterministic scenarios verify that gate logic.
 - **Latency, throughput, or cost.** Fake-provider calls are near-instant and
-  make no network requests. See `README.md` for observed free-tier caveats and
-  the demo script for warm-run guidance.
+  make no network requests. See `README.md` for free-tier caveats.
 - **Statistical generalization.** The scenarios are hand-constructed regression
   cases, not a sampled benchmark over real courses or model outputs.
 - **Grading correctness.** The suite verifies rubric arithmetic, citation
@@ -106,28 +104,13 @@ run.
 
 ## Live notes (not part of the deterministic suite)
 
-Earlier manual demo runs on deployed `main` @ `8a92a46` (Dec 24–25, 2026)
-exercised the fact-checker rejection and an upload → ask → quiz → grade → probe
-flow on a non-CS PDF. Those are qualitative smoke observations, not measured
-benchmark results, and are not reproduced by the offline runner.
+Small-sample manual checks with live Groq were run during development on the
+demo course and on a non-CS PDF upload → ask → quiz → grade → probe flow.
+Those are qualitative smoke observations, not measured benchmark results, and
+are not reproduced by the offline runner. Free-tier rate-limit waits and
+possible `QUOTA_EXCEEDED` responses remain live risks.
 
-Additional small-sample observations, kept separate from the 36/36 synthetic
-result:
-
-- **Live `a7adb01` probe/ask (Dec 25–26, 2026):** fresh workspace reported
-  `primary_model: openai/gpt-oss-20b`, `fallback_used: false`; probe verdict
-  `unsupported`, ask answerable/verified.
-- **Local real-Groq checks on `49da1d5` (`openai/gpt-oss-20b`, Dec 26, 2026):**
-  quiz `count=2` succeeded in 3.2 s with 2 verified questions; quiz `count=4`
-  succeeded in 61.9 s with 2 verified survivors out of 4 (two deterministically
-  rejected drafts each repaired once; one repaired draft judge-rejected, one
-  accepted) after multiple 429 waits; quiz → grade `"I don't know."` → plan
-  succeeded in ~43 s (attempt-1 missing-citation rejection, repair, judge
-  support, saved `0/7`, plan v2); probe + ask succeeded in 4.46 s with one 429.
-  Free-tier headers reported 8,000 tokens/minute and 100 requests/day; 429
-  retry waits up to 19 s and possible `QUOTA_EXCEEDED` remain live risks.
-
-These live notes report model, date, small sample sizes, and raw outcome
-summaries only. They are not an accuracy benchmark, and any future live
-evaluation should report its full prompt set, scoring rubric, and raw outputs
-alongside the offline deterministic results rather than mixing the two.
+These live notes report small sample sizes and outcome summaries only. They
+are not an accuracy benchmark, and any future live evaluation should report
+its full prompt set, scoring rubric, and raw outputs alongside the offline
+deterministic results rather than mixing the two.

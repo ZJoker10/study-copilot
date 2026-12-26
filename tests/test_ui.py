@@ -10,9 +10,12 @@ def test_index_and_assets():
     index = client.get("/")
     assert index.status_code == 200
     assert "Study Copilot" in index.text
-    assert "STUDY_COPILOT.EXE" in index.text
+    assert "STUDY COPILOT" in index.text
+    assert "Evidence-gated exam prep" in index.text
+    assert 'rel="icon"' in index.text
     assert "Test the fact-checker" in index.text
-    assert "SYSTEM_SCAN.EXE" in index.text
+    assert "Evidence Gate probe" in index.text
+    assert "SYSTEM_SCAN.EXE" not in index.text
     assert "Press+Start+2P" in index.text
     assert "Space+Mono" in index.text
     assert "Nunito+Sans" in index.text
@@ -68,12 +71,12 @@ def test_index_and_assets():
     assert 'id="probe-switch-demo"' not in index.text
     assert 'id="needs-upload-btn"' in index.text
     assert 'id="needs-demo-btn"' in index.text
-    # Pink is reserved for the single main action on the first-visit screen.
+    # Molten orange is reserved for the single main action on the first-visit screen.
     assert index.text.count("primary-btn") == 1
     # How this was checked is the first card in the right column.
     tools = index.text.split('class="pane-body tools-scroll"', 1)[1]
     assert tools.index("How this was checked") < tools.index("Study guide PDF")
-    assert tools.index("How this was checked") < tools.index("SYSTEM_SCAN.EXE")
+    assert tools.index("How this was checked") < tools.index("Evidence Gate probe")
     # Truthfulness copy: no over-claimed summary badge, retake reset claim, or
     # outdated 20-40s promise; cached trace and reload restore are labelled.
     assert "Checked against your sources" not in js
@@ -89,11 +92,29 @@ def test_index_and_assets():
     assert "apply to a new problem" not in js
     assert "primary-btn" in js and "secondary-btn" in js
     css = client.get("/static/app.css").text
-    for color in ("#E2E8F0", "#FFFFFF", "#1D2140", "#FF47A3", "#00D4FF", "#16875A", "#C4342D"):
-        assert color in css
-    assert 'data-theme="dark"' in css or '[data-theme="dark"]' in css
+    # EMBER / INFERNO replacement colors (old Y2K palette removed).
+    assert "#E2E8F0" not in css
+    assert "#FFFFFF" not in css
+    assert "#1D2140" not in css
+    assert "#FF47A3" not in css
+    assert "#00D4FF" not in css
+    assert "#16875A" not in css
+    assert "#C4342D" not in css
+    # New EMBER / INFERNO palette is present.
+    assert "#ff6b35" in css  # molten orange
+    assert "#ff5252" in css  # hot coral / accent
+    assert "#e63946" in css  # restrained red
+    assert "#48bb78" in css  # verified warm green
+    assert "#fbbf24" in css  # pending amber
+    assert "#7a7a7a" in css  # muted warm-grey
+    assert "#f0f0f0" in css  # warm off-white ink
+    assert "#4a5568" in css  # agent charcoal
+    assert "#e53e3e" in css  # agent restrained red
+    assert "#f6ad55" in css  # agent bright amber
+    # Dark mode selector preserved.
+    assert '#data-theme="dark"' in css or '[data-theme="dark"]' in css
     assert "prefers-reduced-motion" in css
-    # Calmer Y2K: pixel font only on the app name and no thick 2px borders.
+    # Calmer EMBER: pixel font only on the app name and no thick 2px borders.
     assert css.count("Press Start 2P") == 1
     assert "border: 2px" not in css
     assert "win-controls" not in css

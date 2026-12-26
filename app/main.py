@@ -97,7 +97,7 @@ def _origin_allowed(request: Request, current_settings) -> bool:
 
 
 def get_client_ip(request: Request) -> str:
-    if settings.TRUST_PROXY:
+    if _current_settings(request).TRUST_PROXY:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
             return forwarded.split(",")[0].strip()
@@ -113,6 +113,17 @@ def wants_async(request: Request) -> bool:
     return request.query_params.get("async", "").lower() in ("1", "true", "yes")
 
 
+async def _json_body(request: Request) -> dict[str, Any]:
+    """Parse a JSON object body, mapping malformed input to a 400 AppError."""
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise AppError(400, "BAD_JSON", "Request body must be valid JSON.") from e
+    if not isinstance(body, dict):
+        raise AppError(400, "BAD_JSON", "Request body must be a JSON object.")
+    return body
+
+
 @app.exception_handler(AppError)
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
@@ -124,7 +135,7 @@ async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
 
 
 def _cookie_secure(request: Request) -> bool:
-    if settings.COOKIE_SECURE:
+    if _current_settings(request).COOKIE_SECURE:
         return True
     forwarded = request.headers.get("x-forwarded-proto", "")
     if forwarded and forwarded.split(",")[0].strip().lower() == "https":
@@ -214,10 +225,15 @@ async def api_ask(request: Request, svc: Service = Depends(get_service)) -> dict
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
-    body = await request.json()
+    current_settings = _current_settings(request)
+    body = await _json_body(request)
     question = str(body.get("question", "")).strip()
-    if not question or len(question) > settings.MAX_QUESTION_CHARS:
-        raise AppError(400, "BAD_QUESTION", "Question is required and must be under 500 characters.")
+    if not question or len(question) > current_settings.MAX_QUESTION_CHARS:
+        raise AppError(
+            400,
+            "BAD_QUESTION",
+            f"Question is required and must be under {current_settings.MAX_QUESTION_CHARS} characters.",
+        )
     svc.check_run_rate(ws_id, get_client_ip(request))
     return svc.ask(ws_id, question, async_mode=wants_async(request))
 
@@ -227,7 +243,7 @@ async def api_quiz(request: Request, svc: Service = Depends(get_service)) -> dic
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
-    body = await request.json()
+    body = await _json_body(request)
     svc.check_run_rate(ws_id, get_client_ip(request))
     return svc.quiz(
         ws_id, body.get("count"), bool(body.get("focus_weak", False)),
@@ -240,7 +256,8 @@ async def api_grade(request: Request, svc: Service = Depends(get_service)) -> di
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
-    body = await request.json()
+    current_settings = _current_settings(request)
+    body = await _json_body(request)
     raw_qid = body.get("question_id")
     if raw_qid is None:
         raise AppError(400, "BAD_REQUEST", "question_id is required.")
@@ -249,8 +266,12 @@ async def api_grade(request: Request, svc: Service = Depends(get_service)) -> di
     except (TypeError, ValueError) as e:
         raise AppError(400, "BAD_REQUEST", "question_id must be an integer.") from e
     answer = str(body.get("answer", "")).strip()
-    if not answer or len(answer) > settings.MAX_ANSWER_CHARS:
-        raise AppError(400, "BAD_ANSWER", "Answer is required and must be under 2000 characters.")
+    if not answer or len(answer) > current_settings.MAX_ANSWER_CHARS:
+        raise AppError(
+            400,
+            "BAD_ANSWER",
+            f"Answer is required and must be under {current_settings.MAX_ANSWER_CHARS} characters.",
+        )
     raw_key = body.get("submission_id") or request.headers.get("idempotency-key")
     submission_id = None
     if raw_key is not None:
@@ -271,7 +292,7 @@ async def api_plan(request: Request, svc: Service = Depends(get_service)) -> dic
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
-    body = await request.json()
+    body = await _json_body(request)
     svc.check_run_rate(ws_id, get_client_ip(request))
     return svc.plan(ws_id, body.get("exam_date"), async_mode=wants_async(request))
 
@@ -338,7 +359,7 @@ async def api_upload(
     if is_new:
         request.state.new_workspace_token = token
     svc.check_upload_rate(get_client_ip(request))
-    data = await file.read(settings.MAX_UPLOAD_BYTES + 1)
+    data = await file.read(_current_settings(request).MAX_UPLOAD_BYTES + 1)
     return svc.upload(ws_id, file.filename or "upload.pdf", data)
 
 
@@ -367,7 +388,7 @@ async def api_courses(request: Request, svc: Service = Depends(get_service)) -> 
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
-    body = await request.json()
+    body = await _json_body(request)
     title = str(body.get("title", "")).strip()
     if not title:
         raise AppError(400, "BAD_TITLE", "Course title is required.")
@@ -382,7 +403,7 @@ async def api_select_course(
     ws_id, token, is_new = workspace(request, svc)
     if is_new:
         request.state.new_workspace_token = token
-    body = await request.json()
+    body = await _json_body(request)
     raw_id = body.get("course_id")
     if raw_id is None:
         raise AppError(400, "BAD_REQUEST", "course_id is required.")

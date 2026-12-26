@@ -401,6 +401,65 @@ def test_gemini_embed_batch_normalizes():
         provider.embed(["text1", "text2"], task="document")
 
 
+def test_gemini_api_key_is_sent_in_header_not_url():
+    """The API key must never appear in request URLs (which can leak via logs/tracebacks)."""
+    from app.llm.gemini import GeminiProvider
+
+    settings = Settings(
+        GEMINI_API_KEY="test-secret-key",
+        GEMINI_MODEL="gemini-1.5-flash",
+        GEMINI_EMBEDDING_MODEL="gemini-embedding-001",
+        EMBEDDING_DIM=768,
+    )
+    seen: list[httpx.Request] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        if "generateContent" in req.url.path:
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {
+                                        "text": json.dumps(
+                                            {
+                                                "doc_id": "doc1",
+                                                "page": 1,
+                                                "quote": "test quote",
+                                            }
+                                        )
+                                    }
+                                ]
+                            }
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(200, json={"embeddings": [{"values": [0.0] * 768}]})
+
+    provider = GeminiProvider(
+        settings,
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda *args: None,
+    )
+    provider.generate_structured(
+        purpose="test",
+        system="",
+        user="Answer: What is the capital?",
+        schema_model=Citation,
+    )
+    provider.embed(["text1"], task="document")
+
+    assert len(seen) == 2
+    for req in seen:
+        assert req.headers["x-goog-api-key"] == "test-secret-key"
+        assert "test-secret-key" not in str(req.url)
+        assert "x-goog-api-key" not in str(req.url)
+
+
 # ---------------------------------------------------------------------------
 # Contracts verdict validation
 # ---------------------------------------------------------------------------
