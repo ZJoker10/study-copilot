@@ -9,23 +9,26 @@
 
 This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It separates local evidence, Fake-provider evidence, live observations, unresolved entrant actions, and unverified live-LLM behavior. No live model, deployment, upload, or organizer contact was fabricated.
 
+**Refresh (2026-12-26, 00:36–00:38 UTC):** a fresh incognito live-LLM E2E passed on the deployed build reporting `373a050` (app/test code identical to `381c800`), observing live model `openai/gpt-oss-20b`; the final live walkthrough was recorded and approved locally at `/home/zeyad/Desktop/study-copilot-live-walkthrough.mp4` (not uploaded/published). The organizer eligibility email remains **unsent** because no configured mail/SMTP account exists in this environment; a ready-to-send draft is saved. Details: [LIVE_E2E_2026-12-26.md](LIVE_E2E_2026-12-26.md).
+
 ---
 
 ## A. Executive verdict and honest score
 
-**Verdict: CONDITIONAL GO for submission, with explicit remaining conditions.**
+**Verdict: CONDITIONAL GO for submission — technical and video blockers cleared; entrant actions remain.**
 
 - **Code and local evidence: GO for a hackathon prototype.** The required correctness, atomicity, idempotency, error-sanitization, trace, build-identifier, and UI-truthfulness fixes are implemented with regression tests. Local gates: **98 passed** (`pytest`), Ruff clean, JS syntax clean, **36/36 synthetic evaluation checks** byte-identical to committed reports, and a **real-lecture-PDF Playwright E2E** passed with a source-driven Fake provider.
-- **Live deployment: VERIFIED for code commit `381c800` (read-only checks).** Earlier `/health` probes at 00:19:30 and 00:20:29 UTC returned no `build` field, but the probe at **00:22:11 UTC** returned HTTP 200 `{"status":"ok","version":"1.0.0","build":"381c800fd2370552d4507a07accc615645ff89fa"}`, and `/healthz` matched at 00:22:20 UTC. `/` returned HTTP 200, `/static/app.js` contained the new `Cited quotes checked verbatim` and `cached demo result` strings, and a fresh-cookie `/api/state` returned `empty: true` with `max_upload_bytes: 52428800`. No live LLM call or write was made, so a full live-Groq E2E on `381c800` remains unverified.
-- **Submission package: NOT READY YET (entrant actions required).** No live-Groq walkthrough video has been uploaded/published; no Devpost submission exists; eligibility/original-build-window questions remain unresolved.
+- **Live deployment E2E: PASSED on deployed build `373a050` (app/test code identical to `381c800`) in a fresh incognito Playwright context, 2026-12-26 00:36–00:38 UTC.** Empty-first start (0 docs, 0 example buttons), demo course (4 PDFs, verified summary label), fact-checker **REJECTED** in 1.425 s (`5 steps · 1 rejected`), grounded ask **VERIFIED** in 1.910 s with `[1] Lecture 4, p. 4` and highlighted source page, 2-question quiz drafted and checked in 12.408 s (`6 steps · all checks passed`), deliberately wrong answer graded **0 / 6 · GRADE VERIFIED** in 18.687 s (`8 steps · 1 rejected and repaired`) with plan **v2**, study-guide PDF downloaded (6,708 bytes), and reset to empty-first. Zero console errors, page errors, failed requests, or HTTP ≥400. **Actual live model observed in the trace: `openai/gpt-oss-20b`.** The ~62 s free-tier token-window pacing wait before grading was real and shown in the recording. See [LIVE_E2E_2026-12-26.md](LIVE_E2E_2026-12-26.md).
+- **Final walkthrough video: RECORDED AND APPROVED LOCALLY, NOT UPLOADED.** `/home/zeyad/Desktop/study-copilot-live-walkthrough.mp4` — H.264, 1440×1000, 25 fps, AAC narration, **133.6 s (2:13.6)**, real-time unedited browser capture plus 5 s closing card; labeled with live URL, build, and observed model. Upload/publish requires explicit entrant action.
+- **Submission package: NOT READY YET (entrant actions required).** The final live walkthrough has not been uploaded/published; no Devpost submission exists; the organizer email has not been sent because no configured mail/SMTP account exists here, and no eligibility/build-window reply exists.
 
 **Honest scores (not inflated):**
 
 | Dimension | Score | Rationale |
 |---|---:|---|
 | Technical code / hardening | **8.2 / 10** | Strong local tests, atomic grade+mastery+replan transaction, optional idempotent submission replay, full-gate quiz repair, sanitized errors, safe build ID, truthful UI/traces. Still a single-process prototype with keyword-only retrieval, ephemeral Render disk, free-tier rate limits, and verifier limits. |
-| Submission readiness | **7.0 / 10** | Code is pushed, CI passed, and Render build `381c800` is verified via `/health` plus read-only static/empty-state checks. Still missing: fresh live-Groq E2E on `381c800`, verified model disclosure, final walkthrough upload, Devpost submission, and eligibility confirmation. |
-| **Overall honest score** | **8.0 / 10** | Conditional GO; not a 9/10 submission until live-LLM verification, video, eligibility, and Devpost completion are verified. |
+| Submission readiness | **8.2 / 10** | Code is pushed, CI passed, live deployment and fresh incognito live-LLM E2E are verified (actual model `openai/gpt-oss-20b` disclosed), and the final 2:13.6 live walkthrough is recorded and locally approved. Still missing: walkthrough upload/publish, Devpost submission, and organizer reply on eligibility/build-window questions (email unsent — no mail account configured). |
+| **Overall honest score** | **8.3 / 10** | Conditional GO; not a 9/10 submission until video upload, organizer eligibility reply, and Devpost completion are verified. |
 
 ---
 
@@ -33,8 +36,8 @@ This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It se
 
 | Ref | State | Notes |
 |---|---|---|
-| `competition/zyrelyx` (local & `origin`) | `a4659e4` (docs) on top of code `381c800` | Code fix commit pushed fast-forward from `dad06d6`; docs commit pushed fast-forward on top; a later status-correction commit follows |
-| `origin/main` | `a4659e4` (docs) on top of code `381c800` | Pushed fast-forward via `HEAD:main`; **local `main` was left untouched at `8a92a46`** (no reset/sync rewrite) |
+| `competition/zyrelyx` (local & `origin`) | code `381c800` + docs commits (latest docs refresh adds live-E2E evidence) | Code fix commit pushed fast-forward from `dad06d6`; docs commits pushed fast-forward on top; no history rewrite |
+| `origin/main` | code `381c800` + docs commits (fast-forwarded via `HEAD:main`) | **local `main` was left untouched at `8a92a46`** (no reset/sync rewrite) |
 | local `main` | `8a92a46` | Pre-competition branch, not modified |
 | tag `v1.0-submission` | `8a92a46` | Not moved, deleted, or replaced |
 | tag `backup-before-final` | `4895e79` | Unchanged |
@@ -43,8 +46,8 @@ This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It se
 - **Preservation:** no force-push, no rebase, no history rewrite, no tag mutation, no reset of local `main`.
 - **Push decision:** justified by final local release checks (98 tests, Ruff, JS syntax, byte-identical eval, real-PDF Fake-provider browser E2E, clean diff). Pushed only fast-forward to `competition/zyrelyx` and `main`.
 - **CI:** GitHub Actions run `51869864943` for `381c800` on `main` completed with conclusion **success** (`https://github.com/ZJoker10/study-copilot/actions/runs/51869864943`). Prior run for `dad06d6` also succeeded. Documentation run `51870211313` for `a4659e4` also completed with conclusion **success** (`https://github.com/ZJoker10/study-copilot/actions/runs/51870211313`); the final status-correction docs commit has its own run after push.
-- **Render deployment:** not triggered manually. Read-only `/health` at 00:19:30 UTC and 00:20:29 UTC returned HTTP 200 with no `build` field, but at **00:22:11 UTC** `/health` returned `{"status":"ok","version":"1.0.0","build":"381c800fd2370552d4507a07accc615645ff89fa"}`. Root `/` returned HTTP 200, `/healthz` returned the same build id, `/static/app.js` contains `Cited quotes checked verbatim` and `cached demo result`, and fresh-cookie `/api/state` returned `empty: true` with `max_upload_bytes: 52428800`. This verifies deployment of code `381c800`; no manual deploy or Render env change was performed, and no live LLM E2E was rerun.
-- **Live model configuration:** earlier live probes observed `primary_model: openai/gpt-oss-20b` while `render.yaml` declares `openai/gpt-oss-120b`; Render environment was not inspected. Disclose or verify before submission.
+- **Render deployment:** not triggered manually. Read-only `/health` at 00:19:30 UTC and 00:20:29 UTC returned HTTP 200 with no `build` field, but at **00:22:11 UTC** `/health` returned `{"status":"ok","version":"1.0.0","build":"381c800fd2370552d4507a07accc615645ff89fa"}`, and at **00:35:37 UTC** `/health` returned `{"status":"ok","version":"1.0.0","build":"373a050a2b43b6cc72a1ed685871117bfd411751"}` (`373a050` is a docs-only commit on top of code `381c800`). Root `/` returned HTTP 200, `/static/app.js` contains `Cited quotes checked verbatim` and `cached demo result`, and fresh-cookie `/api/state` returned `empty: true` with `max_upload_bytes: 52428800`. No manual deploy or Render env change was performed. A fresh incognito live-LLM E2E then passed on deployed build `373a050` (see Section D); docs-only commits after this will auto-deploy with their own build id and do not change application code.
+- **Live model configuration:** **actual live model observed in the 00:36–00:38 UTC trace is `openai/gpt-oss-20b`** (`model_used` event and run result) while `render.yaml` still declares `openai/gpt-oss-120b`. Render dashboard/env was not inspected, so the cause of the difference is not asserted; the deployed behavior uses `openai/gpt-oss-20b` and that is the disclosed live model.
 
 ---
 
@@ -123,7 +126,25 @@ Result: **`REAL_LECTURE_E2E_OK`** on headless Chromium 1440×1000:
 - `GET /health` at 00:22:11 UTC → HTTP 200 `{"status":"ok","version":"1.0.0","build":"381c800fd2370552d4507a07accc615645ff89fa"}`; `GET /healthz` at 00:22:20 UTC → same build id.
 - `GET /` → HTTP 200 (16,542 bytes); `/static/app.js` contains `Cited quotes checked verbatim` (1 match) and `cached demo result` (2 matches), confirming the new UI copy is served.
 - Fresh cookie `GET /api/state` → HTTP 200 `{"empty":true, ..., "needs_upload":true, "limits":{"max_upload_bytes":52428800,"max_pdf_pages":100,"max_docs_per_course":5}}`; no LLM call or write occurred.
-- **Not performed:** live Groq ask/quiz/grade/probe E2E on `381c800` (quota conservation), full incognito browser walkthrough, Render env/dashboard inspection, or model-config verification. Do not claim those as done.
+- **Not performed at 00:22 UTC:** live Groq calls (performed later, below), Render env/dashboard inspection, or model-config verification.
+
+### Live incognito live-LLM E2E on deployed build `373a050` (code = `381c800`) — Dec 26, 2026, 00:36–00:38 UTC
+
+Full report and raw log: [LIVE_E2E_2026-12-26.md](LIVE_E2E_2026-12-26.md), [evidence/live_walkthrough_2026-12-26.json](evidence/live_walkthrough_2026-12-26.json).
+
+- Fresh Playwright Chromium incognito context against <https://study-copilot-xd5s.onrender.com/>; `/api/reset` called once before loading to clear the process-wide demo cache; no request interception, no staged responses, no Fake provider.
+- `/health` at 00:35:37 UTC reported build `373a050a2b43b6cc72a1ed685871117bfd411751` (docs-only commit on top of code `381c800`).
+- Empty-first: empty state visible, 0 document cards, 0 example buttons.
+- Demo course: 4 PDFs, title `CS 210: Algorithms & Data Structures`, 3 suggested questions, summary badge `Cited quotes checked verbatim`.
+- Fact-checker: **REJECTED** (`unsupported`), real quote from Lecture 4 p. 4 contradicted the false claim; trace `Checked · 5 steps · 1 rejected`; 1.425 s; source modal showed `Lecture 4, p. 4 of 4` with 1 verbatim highlight.
+- Grounded ask `What edge weights does Dijkstra's algorithm require?`: **VERIFIED**, `[1] Lecture 4, p. 4` and `[2] Lecture 4, p. 3`; trace `Checked · 6 steps · all checks passed`; 1.910 s; citation modal highlighted 1 verbatim quote on page 4.
+- 2-question quiz: drafted and fully checked in 12.408 s; `Question 1 of 2`; trace `Checked · 6 steps · all checks passed`.
+- Deliberately wrong answer: **Score 0 / 6**, **GRADE VERIFIED**, honest scope note present, what-was-missing + where-to-read shown; trace `Checked · 8 steps · 1 rejected and repaired`; 18.687 s after a real ~62 s free-tier token-window countdown; plan **v2** shown in the grade card and Study plan panel with signed minute deltas (Asymptotic Analysis −11, BST/AVL +33, Graphs/Shortest Paths −11, Sorting/Quicksort −11).
+- Study-guide PDF downloaded: 6,708 bytes (`evidence/live_walkthrough_study_guide_2026-12-26.pdf`).
+- Reset: 0 document cards, 0 example buttons, empty state visible again.
+- **Actual live model observed:** `openai/gpt-oss-20b` (first `model_used` event at 00:36:32.642 UTC; visible in the video trace panel).
+- **Problems:** 0 console errors, 0 page errors, 0 failed requests, 0 HTTP ≥400 responses; all API calls returned 200.
+- Screenshots captured locally at `/tmp/opencode/live_walkthrough_shots/` (not committed).
 
 ---
 
@@ -131,10 +152,10 @@ Result: **`REAL_LECTURE_E2E_OK`** on headless Chromium 1440×1000:
 
 **Release / verification gaps**
 
-- Render deployment of code `381c800` is verified via `/health` build id and read-only static/empty-state checks, but **no live-Groq E2E was rerun on `381c800`**. Run one fresh incognito live E2E (at minimum demo probe + one grounded ask, or the full flow) and record date/result/model before submission. GitHub Actions for `381c800` passed (run 51869864943); verify the final docs-only commits' CI runs after push.
-- Live model mismatch (`openai/gpt-oss-20b` observed earlier vs `render.yaml` `openai/gpt-oss-120b`) is not inspected in Render env. Do not change Render env without explicit approval; verify/disclose actual model.
-- No live Groq calls were repeated on `381c800` to conserve free-tier quota; previous local real-Groq observations on `49da1d5` remain historical (2-question quiz 3.2 s; 4-question quiz 61.9 s with 2 survivors; grade→plan ~43 s due 429 waits; probe+ask 4.46 s).
-- Free-tier limits (observed 8,000 TPM / 100 RPD) still cause multi-call workflows to wait through 429s, can return fewer questions than requested, and can end in `QUOTA_EXCEEDED` if retries exhaust.
+- **Live E2E cleared:** fresh incognito live-LLM E2E passed on deployed build `373a050` (code = `381c800`) at 00:36–00:38 UTC with zero browser/network problems; actual live model `openai/gpt-oss-20b` observed in the trace. Evidence in Section D / [LIVE_E2E_2026-12-26.md](LIVE_E2E_2026-12-26.md).
+- **Model manifest vs deployed behavior:** deployed live trace uses `openai/gpt-oss-20b` while `render.yaml` declares `openai/gpt-oss-120b`; Render env was not inspected. Do not change Render env without explicit approval; README and Devpost should disclose the observed live model `openai/gpt-oss-20b`.
+- The live E2E exercised one 2-question quiz and one grade on the demo course; it did not re-test uploaded-PDF flows on the deployed build (covered by local real-lecture Fake-provider E2E) or a second live question. No extra live Groq calls were made after the E2E; historical local real-Groq observations on `49da1d5` remain historical.
+- Free-tier limits (observed 8,000 TPM / 100 RPD) caused a real ~62 s token-window wait before grading in the live E2E; multi-call workflows can still wait through 429s, return fewer questions than requested, and end in `QUOTA_EXCEEDED` if retries exhaust.
 - Semantic verifier quality is model-dependent: the judge can over-reject a valid repaired question, and grades are fail-closed mechanical + judge checks, not human-equivalent grading.
 - Course summary verification is deterministic quote-presence/length/scope only (no semantic judge); the UI now labels this accurately.
 
@@ -150,10 +171,10 @@ Result: **`REAL_LECTURE_E2E_OK`** on headless Chromium 1440×1000:
 
 **Entrant / eligibility gaps**
 
-- Legal age of majority, student-only eligibility (rules page vs overview ambiguity), country/territory, individual-vs-team/one-entry, and original-build-window/prior-hackathon history are not provable from the repo and remain unresolved. **No organizer email has been sent**; no organizer approval is claimed.
+- Legal age of majority, student-only eligibility (rules page vs overview ambiguity), country/territory, individual-vs-team/one-entry, and original-build-window/prior-hackathon history are not provable from the repo and remain unresolved. **The organizer email was NOT sent:** no configured mail CLI/client or SMTP account exists in this environment (no `himalaya`/`mail`/`mutt`/`sendmail`/`msmtp`; Odysseus `email_accounts` table empty and no SMTP settings; Evolution has no mail account; no SMTP env vars; no logged-in browser profile). No organizer approval is claimed and no reply exists.
 - No walkthrough video has been uploaded/published; no Devpost submission or confirmation exists.
 
-**Organizer eligibility clarification draft (NOT SENT — for entrant review and approval before sending to `zyrelyx@gmail.com`):**
+**Organizer eligibility clarification draft (READY — NOT SENT; saved as `docs/ORGANIZER_EMAIL_DRAFT.eml` for sending to `zyrelyx@gmail.com` from a configured mail account):**
 
 > **Subject:** Eligibility and original-build clarification — Study Copilot, Zyrelyx Global AI Hackathon
 >
@@ -168,20 +189,27 @@ Result: **`REAL_LECTURE_E2E_OK`** on headless Chromium 1440×1000:
 >
 > Thank you for your help.
 >
-> [Entrant name]
-> [Repository link / Devpost profile]
+> Zeyad Kandil (GitHub: ZJoker10)
+> Repository: https://github.com/ZJoker10/study-copilot
 
-- **Status:** draft only; **not sent**. If the entrant sends it, keep the full written reply and do not submit eligibility claims without it (or explicitly accept the unresolved risk without fabricating approval).
+- **Status:** ready-to-send only; **not sent** because no usable mail channel is configured here. The entrant must send it from their own mail account, keep the sent message, and keep the full written reply; do not submit eligibility claims without a reply (or explicitly accept the unresolved risk without fabricating approval).
 
 ---
 
 ## F. Screen recording status
 
-- **Local genuine recording produced:** `/home/zeyad/Desktop/study-copilot-local-demo.mp4` (outside repo; **not uploaded, published, or committed**).
-- **How produced:** Playwright `recordVideo` on the local app with the source-driven Fake provider, interacting with the real `L07_linear_classifiers.pdf`: upload → verified summary/sources → grounded ask → open highlighted citation page → generate 2-question quiz → grade two answers with plan v2 → finish summary → reload restored quiz.
-- **Honesty label:** a visible top banner in the video says `LOCAL DEMO · Fake provider (deterministic source-driven responses; no live LLM calls) · real lecture PDF L07`. No response was faked; the banner prevents mistaking Fake output for live Groq.
-- **Verified playback file:** `ffprobe` reports H.264 (`yuv420p`), 1440×1000, 25 fps, **22.08 s**, ~1.3 MB (`/tmp/opencode/demo_recording/page@1695...webm` source is 7.7 MB VP9). Extracted frames at 3 s and 14 s were inspected and show the labeled UI, upload summary, and verified grade state.
-- **What this is / is not:** this is a genuine local technical preview, **not** the required final 2–4 minute live walkthrough. The required competition video still needs to be recorded on a verified deployed build (likely with live Groq), uploaded as Public/Unlisted after explicit approval, verified logged out, and added to Devpost.
+### Final live walkthrough (recorded and approved locally — NOT uploaded/published)
+
+- **Artifact:** `/home/zeyad/Desktop/study-copilot-live-walkthrough.mp4` (outside repo; **not uploaded, published, committed, or linked in Devpost**).
+- **How produced:** genuine Playwright `recordVideo` capture of the live incognito session above against the deployed Render build `373a050` (real live Groq model `openai/gpt-oss-20b`), followed by a 5 s evidence closing card. The 128.6 s browser session is unedited and real-time, including the ~62 s free-tier token-window countdown before grading (no cuts, no speed-ups).
+- **Contents shown:** empty-first start → demo course (4 PDFs, `Cited quotes checked verbatim`) → fact-checker **REJECTED** + source highlight → grounded ask **VERIFIED** + source highlight → 2-question quiz (`Question 1 of 2`, `Checked · 6 steps · all checks passed`) → deliberately wrong answer → **GRADE VERIFIED · 0 / 6** with 1 rejected-and-repaired grader trace → plan **v2** + signed minute deltas → study-guide PDF download → reset to empty-first.
+- **Honesty labels:** persistent top banner `LIVE DEMO · study-copilot-xd5s.onrender.com · fresh incognito · build 373a050 · model: openai/gpt-oss-20b`; per-step bottom captions; closing card with evidence summary; synthesized voiceover (`edge-tts` `en-US-AriaNeural`) only narrates what is on screen. No response or UI state was staged.
+- **Verified playback file:** H.264 (`yuv420p`), 1440×1000, 25 fps, AAC 48 kHz mono, **133.6 s (2:13.6)**, ~7.7 MB, `+faststart`. Extracted frames inspected at empty-first, probe rejection, verified answer, source highlight, grade/plan v2, and closing card; audio levels mean −23 dB / max −2 dB with no clipping. **Status: approved locally as the final walkthrough.**
+- **Remaining:** upload as Public/Unlisted only after explicit entrant approval, verify logged-out playback, and add the URL to Devpost.
+
+### Earlier local Fake-provider preview (retained, not the final walkthrough)
+
+- `/home/zeyad/Desktop/study-copilot-local-demo.mp4` — H.264, 1440×1000, 25 fps, 22.08 s, ~1.3 MB, visibly labeled `LOCAL DEMO · Fake provider ... · real lecture PDF L07`; genuine local technical preview only.
 
 ---
 
@@ -191,28 +219,27 @@ Result: **`REAL_LECTURE_E2E_OK`** on headless Chromium 1440×1000:
 |---|---|---|
 | Working app + clean repo | **Met locally** | `381c800` + docs; 98 tests, Ruff, JS check, eval reproducible |
 | Pushed source | **Met** | `origin/competition/zyrelyx` and `origin/main` fast-forwarded to `381c800` + docs commits |
-| Deployment of pushed commit | **Met (read-only verification)** | `/health` and `/healthz` reported build `381c800fd...` at 00:22 UTC; root 200; app.js new labels; `/api/state` empty-first 50 MB limit. Full live-Groq E2E on `381c800` still pending |
-| Live model config disclosed | **Open** | Verify Render model/env or disclose observed `openai/gpt-oss-20b` vs manifest 120b; live E2E on `381c800` not rerun |
-| Architecture/setup docs | **Met** | README, `docs/ARCHITECTURE.md`, this audit, checklist, pitch |
-| Public/Unlisted 2–4 min walkthrough | **Not met** | Local labeled Fake preview exists only; record live deployment video, upload with approval, verify logged-out playback |
-| Devpost submission before deadline | **Not met** | Fill fields using `docs/SUBMISSION_CHECKLIST.md` / `docs/COMPETITION_PITCH.md`; avoid synthetic-as-live claims; save confirmation |
-| Eligibility & prior-history clarification | **Open** | Entrant must confirm or email `zyrelyx@gmail.com` and keep written reply; no message sent |
+| Deployment of pushed commit | **Met (live E2E verified)** | `/health` build `381c800fd...` at 00:22 UTC and `373a050a...` at 00:35 UTC; fresh incognito live E2E passed on deployed build `373a050` (app/test code = `381c800`) at 00:36–00:38 UTC with 0 errors |
+| Live model config disclosed | **Met (observed live)** | Actual live trace model `openai/gpt-oss-20b` observed in `model_used` and run trace; `render.yaml` manifest still declares 120b, Render env not inspected; disclose observed live model |
+| Architecture/setup docs | **Met** | README, `docs/ARCHITECTURE.md`, this audit, checklist, pitch, live E2E report |
+| Public/Unlisted 2–4 min walkthrough | **Recorded & approved locally; upload not met** | `/home/zeyad/Desktop/study-copilot-live-walkthrough.mp4` (2:13.6, H.264 1440×1000, live deployed build, narrated) is ready; upload as Public/Unlisted only after explicit approval, verify logged-out playback |
+| Devpost submission before deadline | **Not met** | Fill fields using `docs/SUBMISSION_CHECKLIST.md` / `docs/COMPETITION_PITCH.md`; use live E2E evidence honestly, save confirmation |
+| Eligibility & prior-history clarification | **Open — email unsent** | Ready-to-send draft at `docs/ORGANIZER_EMAIL_DRAFT.eml` (entrant details filled); no configured mail account here, so entrant must send to `zyrelyx@gmail.com` and keep written reply |
 | Key rotation/hygiene & no secrets | **Met in tracked files** | `.env` untouched/ignored; `/health` exposes safe build ID only |
 
-**Release conclusion:** the repository contains a substantially stronger, honest, tested release; code is pushed, CI passed, and Render deployment of `381c800` is verified via `/health` and read-only checks. Submission remains **CONDITIONAL GO** pending a fresh live-LLM E2E/model check on `381c800`, final live walkthrough, eligibility confirmation, and Devpost completion.
+**Release conclusion:** code is pushed, CI passed, deployed build `373a050` (code = `381c800`) passed a fresh incognito live-LLM E2E with actual model `openai/gpt-oss-20b` disclosed, and the final 2:13.6 live walkthrough is recorded and locally approved. Submission remains **CONDITIONAL GO** pending only entrant actions: publish the approved walkthrough, send the eligibility/build-window email and keep any written reply, and complete Devpost honestly before the deadline.
 
 ---
 
 ## H. Limitations, disclosure, and next actions
 
-**What is proven:** local correctness/regression behavior under deterministic Fake LLM outputs against real SQLite/planner/verifier/UI code; real lecture PDF ingestion/retrieval/quote-highlighting in a real browser; byte-reproducible synthetic guardrail evaluation; atomic rollback/idempotency/failure-injection tests; safe error/build-ID behavior; video file integrity; Render serving code build `381c800` with the expected health build id, new static UI labels, and empty-first state/upload limit (read-only checks).
+**What is proven:** local correctness/regression behavior under deterministic Fake LLM outputs against real SQLite/planner/verifier/UI code; real lecture PDF ingestion/retrieval/quote-highlighting in a real browser; byte-reproducible synthetic guardrail evaluation; atomic rollback/idempotency/failure-injection tests; safe error/build-ID behavior; Render serving code build `381c800`/docs `373a050`; **fresh incognito live Groq E2E on the deployed build** (probe rejected, grounded answer verified with source highlight, 2-question quiz checked, wrong answer graded `0/6 · GRADE VERIFIED` after 1 rejected-and-repaired draft, plan v2, study-guide PDF, reset; zero browser/network problems; observed live model `openai/gpt-oss-20b`); **final 2:13.6 live walkthrough** recorded from that session, inspected, and approved locally.
 
-**What is not proven:** live-model accuracy or judge quality on `381c800`, live Groq E2E behavior on `381c800`, live model config (observed earlier `openai/gpt-oss-20b` vs `render.yaml` `120b`), Render production stability under live workflows on `381c800`, free-tier latency/quota behavior on the new commit, cold-start UX on the new build; human-equivalent grading; semantic entailment of course summaries.
+**What is not proven:** live-model accuracy or judge quality beyond this one E2E (small-sample, demo course); uploaded-PDF behavior on the deployed build (local Fake-provider real-PDF E2E only); Render production stability under concurrent load, cold-start UX on the new build, and free-tier quota behavior beyond the observed ~62 s token-window wait; cause of the manifest 120b vs observed live 20b difference (Render env not inspected); human-equivalent grading; semantic entailment of course summaries; eligibility/original-build-window acceptance by the organizer.
 
-**Next actions (in order):**
+**Next actions (entrant actions only — technical blockers cleared):**
 
-1. Check GitHub Actions runs for the final docs-only commits (the `381c800` code run already passed); if red, fix forward (no history rewrite) and re-run checks.
-2. Run one fresh incognito live E2E on deployed build `381c800` (demo fact-checker probe and grounded ask at minimum, full flow if quota allows) and record the actual model used; do not rerun repeated live calls unnecessarily.
-3. Confirm eligibility/build-window with the organizer if needed; keep written replies.
-4. Record the final 2–4 minute live walkthrough on the verified deployment (use 2-question quiz path, allow for 429 waits), upload Public/Unlisted only after approval, verify logged-out playback.
-5. Complete and submit Devpost fields honestly, separating synthetic (36/36) and live/Fake evidence, and save confirmation before 2026-12-31 20:45 IST.
+1. Send the ready-to-send organizer clarification (`docs/ORGANIZER_EMAIL_DRAFT.eml`) to `zyrelyx@gmail.com` from a configured mail account; save the sent message and any written reply. Do not claim approval without a reply.
+2. Upload `/home/zeyad/Desktop/study-copilot-live-walkthrough.mp4` as Public/Unlisted only after explicit approval, verify logged-out playback, and use that URL in Devpost.
+3. Complete and submit Devpost honestly (disclose observed live model `openai/gpt-oss-20b`, 98 tests, 36/36 synthetic guardrail evaluation labeled synthetic, live E2E and Fake-provider evidence kept separate), and save confirmation before 2026-12-31 20:45 IST.
+4. After the final docs commit is pushed, check its CI run and `/health` build id separately (docs-only commits do not change application code).

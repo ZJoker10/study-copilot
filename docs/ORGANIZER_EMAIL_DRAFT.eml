@@ -1,0 +1,16 @@
+To: zyrelyx@gmail.com
+Subject: Eligibility and original-build clarification — Study Copilot, Zyrelyx Global AI Hackathon
+
+Hello Zyrelyx organizers,
+
+I am preparing a submission for the Zyrelyx Global AI Hackathon and want to confirm eligibility before submitting. Could you please clarify:
+
+1. Student status: The overview says the hackathon is for students, while the rules page does not mention student status. Does an independent builder who is not currently enrolled need to be a student to enter, or may non-student individuals participate?
+2. Original build window / prior history: The rules require core application code, prompts, and creative assets to be built during the submission window (Dec 1–31, 2026). My public repository shows commits dated Dec 24–26, 2026, but the project also had earlier prototype/demo history. If I disclose any pre-Dec-1 prototype ideas or prior demo history, would that affect eligibility, provided the submitted implementation was built during the window? What level of disclosure do you recommend?
+3. Prior submissions / one entry: If an earlier version of this project was demonstrated publicly or submitted to another event, does that conflict with the one-entry or original-build rules? Please let me know whether I should disclose it in the Devpost submission.
+4. Attribution: Is a README dependency/model table plus the Devpost "Built With" list sufficient for the third-party attribution requirement?
+
+Thank you for your help.
+
+Zeyad Kandil (GitHub: ZJoker10)
+Repository: https://github.com/ZJoker10/study-copilot

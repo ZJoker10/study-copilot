@@ -1,0 +1,190 @@
+{
+  "base": "https://study-copilot-xd5s.onrender.com",
+  "build": "373a050",
+  "startedAt": "2026-12-26T00:36:24.116Z",
+  "steps": [
+    {
+      "name": "empty_first",
+      "atSec": 1.7,
+      "emptyVisible": true,
+      "docCards": 0,
+      "exampleButtons": 0
+    },
+    {
+      "name": "demo_course",
+      "atSec": 4.5,
+      "docs": 4,
+      "title": "CS 210: Algorithms & Data Structures",
+      "examples": 3,
+      "summaryBadge": "Cited quotes checked verbatim"
+    },
+    {
+      "name": "probe_rejected",
+      "atSec": 8.5,
+      "ms": 1425,
+      "text": "REJECTEDClaim: Dijkstra's algorithm remains correct on graphs with negative edge weights because it always settles the closest unsettled vertex first.Verdict: unsupported — The cited quote from Lecture 4 page 4 states: \"Dijkstra's algorithm requires all edge weights to be non-negative.\" This contradicts the claim that Dijkstra's algorithm remains correct on graphs with negative edge weights.The quote below is real; the claim contradicts it.[1] Lecture 4, p. 4",
+      "traceStatus": "Checked · 5 steps · 1 rejected",
+      "traceItems": 5,
+      "models": [
+        "openai/gpt-oss-20b"
+      ]
+    },
+    {
+      "name": "probe_source_highlight",
+      "atSec": 11.4,
+      "title": "Lecture 4, p. 4 of 4",
+      "subtitle": "Verbatim quote highlighted in the source page.",
+      "highlights": 1
+    },
+    {
+      "name": "ask_verified",
+      "atSec": 16.4,
+      "ms": 1910,
+      "text": "What edge weights does Dijkstra's algorithm require?VERIFIEDDijkstra's algorithm requires all edge weights to be non-negative.Citations[1] Lecture 4, p. 4[2] Lecture 4, p. 3",
+      "citation": "[1] Lecture 4, p. 4",
+      "traceStatus": "Checked · 6 steps · all checks passed",
+      "models": [
+        "openai/gpt-oss-20b"
+      ]
+    },
+    {
+      "name": "ask_source_highlight",
+      "atSec": 18.3,
+      "title": "Lecture 4, p. 4 of 4",
+      "subtitle": "Verbatim quote highlighted in the source page.",
+      "highlights": 1
+    },
+    {
+      "name": "quiz_drafted",
+      "atSec": 33.5,
+      "ms": 12408,
+      "prompt": "Explain why the height of a binary search tree is critical for its performance and compare the worst‑case number of comparisons for a lookup in an unbalanced tree versus a balanced tree with 1000 nodes.",
+      "progress": "Question 1 of 2",
+      "traceStatus": "Checked · 6 steps · all checks passed",
+      "models": [
+        "openai/gpt-oss-20b"
+      ]
+    },
+    {
+      "name": "grade_one_verified",
+      "atSec": 116.6,
+      "ms": 18687,
+      "text": "Question 1 of 2Binary Search Trees and AVL TreesExplain why the height of a binary search tree is critical for its performance and compare the worst‑case number of comparisons for a lookup in an unbalanced tree versus a balanced tree with 1000 nodes.Source for this question[1] Lecture 3, p. 3[2] Lecture 3, p. 3[3] Lecture 3, p. 3Your answerrun finished · 19sChecking…Score0 / 6GRADE VERIFIEDThis checks the grading, not whether your answer was right.The student’s response does not address any of the required points: it fails to explain the importance of tree height, nor does it provide the comparison counts for unbalanced and balanced trees with 1000 nodes. Consequently, no points are awarded.What was missingExplain why height matters for BST performanceState worst‑case comparisons for an unbalanced tree with 1000 nodesState comparisons for a balanced tree with 1000 nodesWhere to read[1] Lecture 3, p. 3[2] Lecture 3, p. 3[3] Lecture 3, p. 3Plan v2 updated: Plan updated from new quiz mast",
+      "traceStatus": "Checked · 8 steps · 1 rejected and repaired",
+      "planWhy": "Plan v1 — 11-day plan, 60 min/day; balanced across all topics.Initial study plan generated from course topics and exam date.What changed in this version:Plan created: 11-day plan, 60 min/day; balanced across all topics.",
+      "mastery": "Topic mastery bars appear after you answer a quiz question.",
+      "models": [
+        "openai/gpt-oss-20b"
+      ]
+    },
+    {
+      "name": "study_guide_download",
+      "atSec": 122.9,
+      "savedAs": "/tmp/opencode/live_walkthrough_study_guide.pdf",
+      "bytes": 6708
+    },
+    {
+      "name": "reset_empty",
+      "atSec": 125.5,
+      "docs": 0,
+      "examples": 0,
+      "emptyVisible": true
+    }
+  ],
+  "cacheResetStatus": 200,
+  "empty": {
+    "emptyVisible": true,
+    "docCards": 0,
+    "exampleButtons": 0
+  },
+  "problems": [],
+  "apiRequests": [
+    "GET /api/state -> 200",
+    "POST /api/courses/demo -> 200",
+    "GET /api/state -> 200",
+    "POST /api/probe -> 200",
+    "GET /api/sources/doc_demo_graphs/pages/4 -> 200",
+    "POST /api/ask -> 200",
+    "GET /api/sources/doc_demo_graphs/pages/4 -> 200",
+    "POST /api/quiz -> 200",
+    "POST /api/grade -> 200",
+    "GET /api/state -> 200",
+    "POST /api/reset -> 200",
+    "GET /api/state -> 200"
+  ],
+  "models": [
+    "openai/gpt-oss-20b"
+  ],
+  "modelHistory": [
+    {
+      "model": "openai/gpt-oss-20b",
+      "at": "2026-12-26T00:36:32.642Z",
+      "after": "8.5"
+    }
+  ],
+  "demo": {
+    "docs": 4,
+    "title": "CS 210: Algorithms & Data Structures",
+    "examples": 3,
+    "summaryBadge": "Cited quotes checked verbatim"
+  },
+  "probe": {
+    "ms": 1425,
+    "text": "REJECTEDClaim: Dijkstra's algorithm remains correct on graphs with negative edge weights because it always settles the closest unsettled vertex first.Verdict: unsupported — The cited quote from Lecture 4 page 4 states: \"Dijkstra's algorithm requires all edge weights to be non-negative.\" This contradicts the claim that Dijkstra's algorithm remains correct on graphs with negative edge weights.The quote below is real; the claim contradicts it.[1] Lecture 4, p. 4",
+    "traceStatus": "Checked · 5 steps · 1 rejected",
+    "traceItems": 5,
+    "models": [
+      "openai/gpt-oss-20b"
+    ]
+  },
+  "probeSource": {
+    "title": "Lecture 4, p. 4 of 4",
+    "subtitle": "Verbatim quote highlighted in the source page.",
+    "highlights": 1
+  },
+  "ask": {
+    "ms": 1910,
+    "text": "What edge weights does Dijkstra's algorithm require?VERIFIEDDijkstra's algorithm requires all edge weights to be non-negative.Citations[1] Lecture 4, p. 4[2] Lecture 4, p. 3",
+    "citation": "[1] Lecture 4, p. 4",
+    "traceStatus": "Checked · 6 steps · all checks passed",
+    "models": [
+      "openai/gpt-oss-20b"
+    ]
+  },
+  "askSource": {
+    "title": "Lecture 4, p. 4 of 4",
+    "subtitle": "Verbatim quote highlighted in the source page.",
+    "highlights": 1
+  },
+  "quiz": {
+    "ms": 12408,
+    "prompt": "Explain why the height of a binary search tree is critical for its performance and compare the worst‑case number of comparisons for a lookup in an unbalanced tree versus a balanced tree with 1000 nodes.",
+    "progress": "Question 1 of 2",
+    "traceStatus": "Checked · 6 steps · all checks passed",
+    "models": [
+      "openai/gpt-oss-20b"
+    ]
+  },
+  "gradeOne": {
+    "ms": 18687,
+    "text": "Question 1 of 2Binary Search Trees and AVL TreesExplain why the height of a binary search tree is critical for its performance and compare the worst‑case number of comparisons for a lookup in an unbalanced tree versus a balanced tree with 1000 nodes.Source for this question[1] Lecture 3, p. 3[2] Lecture 3, p. 3[3] Lecture 3, p. 3Your answerrun finished · 19sChecking…Score0 / 6GRADE VERIFIEDThis checks the grading, not whether your answer was right.The student’s response does not address any of the required points: it fails to explain the importance of tree height, nor does it provide the comparison counts for unbalanced and balanced trees with 1000 nodes. Consequently, no points are awarded.What was missingExplain why height matters for BST performanceState worst‑case comparisons for an unbalanced tree with 1000 nodesState comparisons for a balanced tree with 1000 nodesWhere to read[1] Lecture 3, p. 3[2] Lecture 3, p. 3[3] Lecture 3, p. 3Plan v2 updated: Plan updated from new quiz mast",
+    "traceStatus": "Checked · 8 steps · 1 rejected and repaired",
+    "planWhy": "Plan v1 — 11-day plan, 60 min/day; balanced across all topics.Initial study plan generated from course topics and exam date.What changed in this version:Plan created: 11-day plan, 60 min/day; balanced across all topics.",
+    "mastery": "Topic mastery bars appear after you answer a quiz question.",
+    "models": [
+      "openai/gpt-oss-20b"
+    ]
+  },
+  "guide": {
+    "savedAs": "/tmp/opencode/live_walkthrough_study_guide.pdf",
+    "bytes": 6708
+  },
+  "reset": {
+    "docs": 0,
+    "examples": 0,
+    "emptyVisible": true
+  },
+  "endedAt": "2026-12-26T00:38:32.069Z",
+  "videoDurationApproxSec": 128,
+  "videoPath": "/tmp/opencode/live_walkthrough_video/page@656f5e80503f43498fedd3b1a8acc77d.webm"
+}
