@@ -5,9 +5,9 @@
 **Event:** Zyrelyx Global AI Hackathon — <https://zyrelyx-global-ai-hackathon.devpost.com/rules>  
 **Deadline:** 2026-12-31 20:45 IST / 15:15 UTC / 10:15 EST  
 **Audited code state:** `competition/zyrelyx` at code commit `381c800fd2370552d4507a07accc615645ff89fa`, plus the documentation commit containing this report.  
-**Release state:** code commit `381c800` pushed fast-forward to `origin/competition/zyrelyx` and `origin/main`; the documentation commit is pushed on top. Live Render deployment is verified **separately** and is not assumed from the push.
+**Release state:** code commit `381c800` pushed fast-forward to `origin/competition/zyrelyx` and `origin/main`; the first documentation commit `a4659e4` was pushed on top. Live Render deployment of code build `381c800` was **verified separately** at 2026-12-26 00:22:11 UTC via `/health` reporting `build: 381c800fd2370552d4507a07accc615645ff89fa` (read-only checks only; no live LLM E2E on `381c800`).
 
-This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It separates local evidence, Fake-provider evidence, live observations, unresolved entrant actions, and unverified deployment state. No live model, deployment, upload, or organizer contact was fabricated.
+This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It separates local evidence, Fake-provider evidence, live observations, unresolved entrant actions, and unverified live-LLM behavior. No live model, deployment, upload, or organizer contact was fabricated.
 
 ---
 
@@ -16,7 +16,7 @@ This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It se
 **Verdict: CONDITIONAL GO for submission, with explicit remaining conditions.**
 
 - **Code and local evidence: GO for a hackathon prototype.** The required correctness, atomicity, idempotency, error-sanitization, trace, build-identifier, and UI-truthfulness fixes are implemented with regression tests. Local gates: **98 passed** (`pytest`), Ruff clean, JS syntax clean, **36/36 synthetic evaluation checks** byte-identical to committed reports, and a **real-lecture-PDF Playwright E2E** passed with a source-driven Fake provider.
-- **Live deployment: UNVERIFIED for the new commit.** The live `/health` checked at 2026-12-26 00:19:30 UTC and again at 00:20:29 UTC returned `{"status":"ok","version":"1.0.0"}` with **no `build` field** (root returned HTTP 200), proving it still serves a build that predates `381c800`. Pushing to `main` may trigger an eventual Render auto-deploy; until a fresh `/health` reports `build: 381c800...`, the deployment state must be described as older/unverified.
+- **Live deployment: VERIFIED for code commit `381c800` (read-only checks).** Earlier `/health` probes at 00:19:30 and 00:20:29 UTC returned no `build` field, but the probe at **00:22:11 UTC** returned HTTP 200 `{"status":"ok","version":"1.0.0","build":"381c800fd2370552d4507a07accc615645ff89fa"}`, and `/healthz` matched at 00:22:20 UTC. `/` returned HTTP 200, `/static/app.js` contained the new `Cited quotes checked verbatim` and `cached demo result` strings, and a fresh-cookie `/api/state` returned `empty: true` with `max_upload_bytes: 52428800`. No live LLM call or write was made, so a full live-Groq E2E on `381c800` remains unverified.
 - **Submission package: NOT READY YET (entrant actions required).** No live-Groq walkthrough video has been uploaded/published; no Devpost submission exists; eligibility/original-build-window questions remain unresolved.
 
 **Honest scores (not inflated):**
@@ -24,8 +24,8 @@ This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It se
 | Dimension | Score | Rationale |
 |---|---:|---|
 | Technical code / hardening | **8.2 / 10** | Strong local tests, atomic grade+mastery+replan transaction, optional idempotent submission replay, full-gate quiz repair, sanitized errors, safe build ID, truthful UI/traces. Still a single-process prototype with keyword-only retrieval, ephemeral Render disk, free-tier rate limits, and verifier limits. |
-| Submission readiness | **6.5 / 10** | Repository and local evidence are solid, but deployment of `381c800`, live-model verification, final walkthrough upload, Devpost submission, and eligibility confirmation are incomplete. |
-| **Overall honest score** | **7.8 / 10** | Conditional GO; not a 9/10 submission until deployment, video, eligibility, and Devpost completion are verified. |
+| Submission readiness | **7.0 / 10** | Code is pushed, CI passed, and Render build `381c800` is verified via `/health` plus read-only static/empty-state checks. Still missing: fresh live-Groq E2E on `381c800`, verified model disclosure, final walkthrough upload, Devpost submission, and eligibility confirmation. |
+| **Overall honest score** | **8.0 / 10** | Conditional GO; not a 9/10 submission until live-LLM verification, video, eligibility, and Devpost completion are verified. |
 
 ---
 
@@ -33,8 +33,8 @@ This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It se
 
 | Ref | State | Notes |
 |---|---|---|
-| `competition/zyrelyx` (local & `origin`) | `381c800` + doc commit on top | Code fix commit pushed fast-forward from `dad06d6`; doc commit pushed on top |
-| `origin/main` | `381c800` + doc commit on top | Pushed fast-forward via `HEAD:main`; **local `main` was left untouched at `8a92a46`** (no reset/sync rewrite) |
+| `competition/zyrelyx` (local & `origin`) | `a4659e4` (docs) on top of code `381c800` | Code fix commit pushed fast-forward from `dad06d6`; docs commit pushed fast-forward on top; a later status-correction commit follows |
+| `origin/main` | `a4659e4` (docs) on top of code `381c800` | Pushed fast-forward via `HEAD:main`; **local `main` was left untouched at `8a92a46`** (no reset/sync rewrite) |
 | local `main` | `8a92a46` | Pre-competition branch, not modified |
 | tag `v1.0-submission` | `8a92a46` | Not moved, deleted, or replaced |
 | tag `backup-before-final` | `4895e79` | Unchanged |
@@ -42,8 +42,8 @@ This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It se
 
 - **Preservation:** no force-push, no rebase, no history rewrite, no tag mutation, no reset of local `main`.
 - **Push decision:** justified by final local release checks (98 tests, Ruff, JS syntax, byte-identical eval, real-PDF Fake-provider browser E2E, clean diff). Pushed only fast-forward to `competition/zyrelyx` and `main`.
-- **CI:** GitHub Actions run `51869864943` for `381c800` on `main` completed with conclusion **success** (`https://github.com/ZJoker10/study-copilot/actions/runs/51869864943`). Prior run for `dad06d6` also succeeded. The final docs-only commit has its own CI run after push.
-- **Render deployment:** not triggered manually and not assumed. Read-only `/health` at 00:19:30 UTC and 00:20:29 UTC returned HTTP 200 with no `build` field, so deployment of `381c800` was **not yet verified** at audit time. A later probe reporting `"build":"381c800..."` would be the evidence that Render deployed this commit; any other value/no field means older/unverified.
+- **CI:** GitHub Actions run `51869864943` for `381c800` on `main` completed with conclusion **success** (`https://github.com/ZJoker10/study-copilot/actions/runs/51869864943`). Prior run for `dad06d6` also succeeded. Documentation run `51870211313` for `a4659e4` also completed with conclusion **success** (`https://github.com/ZJoker10/study-copilot/actions/runs/51870211313`); the final status-correction docs commit has its own run after push.
+- **Render deployment:** not triggered manually. Read-only `/health` at 00:19:30 UTC and 00:20:29 UTC returned HTTP 200 with no `build` field, but at **00:22:11 UTC** `/health` returned `{"status":"ok","version":"1.0.0","build":"381c800fd2370552d4507a07accc615645ff89fa"}`. Root `/` returned HTTP 200, `/healthz` returned the same build id, `/static/app.js` contains `Cited quotes checked verbatim` and `cached demo result`, and fresh-cookie `/api/state` returned `empty: true` with `max_upload_bytes: 52428800`. This verifies deployment of code `381c800`; no manual deploy or Render env change was performed, and no live LLM E2E was rerun.
 - **Live model configuration:** earlier live probes observed `primary_model: openai/gpt-oss-20b` while `render.yaml` declares `openai/gpt-oss-120b`; Render environment was not inspected. Disclose or verify before submission.
 
 ---
@@ -118,13 +118,20 @@ Result: **`REAL_LECTURE_E2E_OK`** on headless Chromium 1440×1000:
 
 **Scope caveat:** this validates upload, extraction, FTS retrieval, quote checks, quiz/grade persistence, replan, reload restore, cached labeling, mobile layout, and UI truthfulness using deterministic Fake outputs. It is **not** live Groq quality or latency evidence.
 
+### Live deployment read-only verification of `381c800` (Dec 26, 2026, 00:22 UTC)
+
+- `GET /health` at 00:22:11 UTC → HTTP 200 `{"status":"ok","version":"1.0.0","build":"381c800fd2370552d4507a07accc615645ff89fa"}`; `GET /healthz` at 00:22:20 UTC → same build id.
+- `GET /` → HTTP 200 (16,542 bytes); `/static/app.js` contains `Cited quotes checked verbatim` (1 match) and `cached demo result` (2 matches), confirming the new UI copy is served.
+- Fresh cookie `GET /api/state` → HTTP 200 `{"empty":true, ..., "needs_upload":true, "limits":{"max_upload_bytes":52428800,"max_pdf_pages":100,"max_docs_per_course":5}}`; no LLM call or write occurred.
+- **Not performed:** live Groq ask/quiz/grade/probe E2E on `381c800` (quota conservation), full incognito browser walkthrough, Render env/dashboard inspection, or model-config verification. Do not claim those as done.
+
 ---
 
 ## E. Remaining issues and prototype limitations
 
 **Release / verification gaps**
 
-- Live Render deployment of `381c800` is unverified; `/health` at 00:19:30 and 00:20:29 UTC had no `build` field. Verify a fresh `/health` reports the pushed commit SHA and run an incognito live E2E. GitHub Actions for `381c800` passed (run 51869864943); verify the final docs-only commit's CI run after push.
+- Render deployment of code `381c800` is verified via `/health` build id and read-only static/empty-state checks, but **no live-Groq E2E was rerun on `381c800`**. Run one fresh incognito live E2E (at minimum demo probe + one grounded ask, or the full flow) and record date/result/model before submission. GitHub Actions for `381c800` passed (run 51869864943); verify the final docs-only commits' CI runs after push.
 - Live model mismatch (`openai/gpt-oss-20b` observed earlier vs `render.yaml` `openai/gpt-oss-120b`) is not inspected in Render env. Do not change Render env without explicit approval; verify/disclose actual model.
 - No live Groq calls were repeated on `381c800` to conserve free-tier quota; previous local real-Groq observations on `49da1d5` remain historical (2-question quiz 3.2 s; 4-question quiz 61.9 s with 2 survivors; grade→plan ~43 s due 429 waits; probe+ask 4.46 s).
 - Free-tier limits (observed 8,000 TPM / 100 RPD) still cause multi-call workflows to wait through 429s, can return fewer questions than requested, and can end in `QUOTA_EXCEEDED` if retries exhaust.
@@ -183,29 +190,29 @@ Result: **`REAL_LECTURE_E2E_OK`** on headless Chromium 1440×1000:
 | Item | Status | Evidence / next action |
 |---|---|---|
 | Working app + clean repo | **Met locally** | `381c800` + docs; 98 tests, Ruff, JS check, eval reproducible |
-| Pushed source | **Met** | `origin/competition/zyrelyx` and `origin/main` fast-forwarded to `381c800` + docs commit |
-| Deployment of pushed commit | **Unverified** | Live `/health` still lacks `build`; wait/check Render auto-deploy or obtain approval for manual deploy; verify build SHA and incognito E2E |
-| Live model config disclosed | **Open** | Verify Render model/env or disclose observed `openai/gpt-oss-20b` vs manifest 120b |
+| Pushed source | **Met** | `origin/competition/zyrelyx` and `origin/main` fast-forwarded to `381c800` + docs commits |
+| Deployment of pushed commit | **Met (read-only verification)** | `/health` and `/healthz` reported build `381c800fd...` at 00:22 UTC; root 200; app.js new labels; `/api/state` empty-first 50 MB limit. Full live-Groq E2E on `381c800` still pending |
+| Live model config disclosed | **Open** | Verify Render model/env or disclose observed `openai/gpt-oss-20b` vs manifest 120b; live E2E on `381c800` not rerun |
 | Architecture/setup docs | **Met** | README, `docs/ARCHITECTURE.md`, this audit, checklist, pitch |
 | Public/Unlisted 2–4 min walkthrough | **Not met** | Local labeled Fake preview exists only; record live deployment video, upload with approval, verify logged-out playback |
 | Devpost submission before deadline | **Not met** | Fill fields using `docs/SUBMISSION_CHECKLIST.md` / `docs/COMPETITION_PITCH.md`; avoid synthetic-as-live claims; save confirmation |
 | Eligibility & prior-history clarification | **Open** | Entrant must confirm or email `zyrelyx@gmail.com` and keep written reply; no message sent |
 | Key rotation/hygiene & no secrets | **Met in tracked files** | `.env` untouched/ignored; `/health` exposes safe build ID only |
 
-**Release conclusion:** the repository now contains a substantially stronger, honest, tested release and the code is pushed. Submission remains **CONDITIONAL GO** pending deployment verification, final live walkthrough, eligibility confirmation, and Devpost completion.
+**Release conclusion:** the repository contains a substantially stronger, honest, tested release; code is pushed, CI passed, and Render deployment of `381c800` is verified via `/health` and read-only checks. Submission remains **CONDITIONAL GO** pending a fresh live-LLM E2E/model check on `381c800`, final live walkthrough, eligibility confirmation, and Devpost completion.
 
 ---
 
 ## H. Limitations, disclosure, and next actions
 
-**What is proven:** local correctness/regression behavior under deterministic Fake LLM outputs against real SQLite/planner/verifier/UI code; real lecture PDF ingestion/retrieval/quote-highlighting in a real browser; byte-reproducible synthetic guardrail evaluation; atomic rollback/idempotency/failure-injection tests; safe error/build-ID behavior; video file integrity.
+**What is proven:** local correctness/regression behavior under deterministic Fake LLM outputs against real SQLite/planner/verifier/UI code; real lecture PDF ingestion/retrieval/quote-highlighting in a real browser; byte-reproducible synthetic guardrail evaluation; atomic rollback/idempotency/failure-injection tests; safe error/build-ID behavior; video file integrity; Render serving code build `381c800` with the expected health build id, new static UI labels, and empty-first state/upload limit (read-only checks).
 
-**What is not proven:** live-model accuracy, live judge quality/over-rejection rate, Render production stability on `381c800`, free-tier latency/quota behavior on the new commit, cold-start UX on the new build; human-equivalent grading; semantic entailment of course summaries.
+**What is not proven:** live-model accuracy or judge quality on `381c800`, live Groq E2E behavior on `381c800`, live model config (observed earlier `openai/gpt-oss-20b` vs `render.yaml` `120b`), Render production stability under live workflows on `381c800`, free-tier latency/quota behavior on the new commit, cold-start UX on the new build; human-equivalent grading; semantic entailment of course summaries.
 
 **Next actions (in order):**
 
-1. Check GitHub Actions run for the final docs commit (the `381c800` code run already passed); if red, fix forward (no history rewrite) and re-run checks.
-2. Probe deployed `/health` until it reports `build` matching `381c800...` (or record that deployment is still old); verify with a fresh incognito smoke on the live build and record the actual model used.
+1. Check GitHub Actions runs for the final docs-only commits (the `381c800` code run already passed); if red, fix forward (no history rewrite) and re-run checks.
+2. Run one fresh incognito live E2E on deployed build `381c800` (demo fact-checker probe and grounded ask at minimum, full flow if quota allows) and record the actual model used; do not rerun repeated live calls unnecessarily.
 3. Confirm eligibility/build-window with the organizer if needed; keep written replies.
 4. Record the final 2–4 minute live walkthrough on the verified deployment (use 2-question quiz path, allow for 429 waits), upload Public/Unlisted only after approval, verify logged-out playback.
 5. Complete and submit Devpost fields honestly, separating synthetic (36/36) and live/Fake evidence, and save confirmation before 2026-12-31 20:45 IST.

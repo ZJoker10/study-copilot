@@ -1,11 +1,11 @@
 # Study Copilot — Final Adversarial Review
 
-> **Historical record — current state is in [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md).** The review below covers through `49da1d5` (92 tests). Subsequent commit `381c800` adds full-gate quiz-repair verification, atomic/idempotent grade persistence, sanitized internal errors, safe `/health` build id, and truthful UI/trace fixes (98 tests); `381c800` is pushed to `origin/competition/zyrelyx` and `origin/main`, CI passed, and Render deployment of `381c800` remains unverified.
+> **Historical record — current state is in [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md).** The review below covers through `49da1d5` (92 tests). Subsequent commit `381c800` adds full-gate quiz-repair verification, atomic/idempotent grade persistence, sanitized internal errors, safe `/health` build id, and truthful UI/trace fixes (98 tests); `381c800` is pushed to `origin/competition/zyrelyx` and `origin/main`, CI passed, and Render deployment of `381c800` was verified via `/health` at 2026-12-26 00:22 UTC plus read-only checks (live-Groq E2E not rerun).
 
 **Original review date:** 2026-12-25. **Updated:** 2026-12-26 (H2/H3 addendum below; superseded by the overnight final audit for `381c800`).
 **Branch:** `competition/zyrelyx` (original review: `01071c5`, local unpushed; code HEAD at this review: `49da1d5`; later code HEAD: `381c800`).
 **Commits reviewed originally:** `7ce9b1e` (Phase A), `57a7040` (Phase B), `fd860e6` (Phase C), `15e248a` (Phase D docs), `d036844` (Phase D metadata), plus the post-review H1 fix described in §7 (`01071c5`). Later commits `a7adb01` (50 MB upload limit), `508bed2` (output-token budget/Groq error classification), and `49da1d5` (per-draft quiz repair) are covered by the addendum.
-**Live URL:** <https://study-copilot-xd5s.onrender.com/> served `main` @ `8a92a46` at original review time and `a7adb01` later on 2026-12-26. Code through `381c800` is now pushed, but a live `/health` check at 00:20 UTC still lacked a `build` identifier, so deployment of `381c800` is unverified.
+**Live URL:** <https://study-copilot-xd5s.onrender.com/> served `main` @ `8a92a46` at original review time and `a7adb01` later on 2026-12-26. Code through `381c800` is pushed; `/health` reported `build: 381c800fd2370552d4507a07accc615645ff89fa` at 00:22:11 UTC, verifying deployment of `381c800` via read-only checks (no live-Groq E2E rerun).
 **Official competition:** Zyrelyx Global AI Hackathon (`zyrelyx-global-ai-hackathon.devpost.com`), deadline 2026-12-31 20:45 IST (see [COMPETITION_REQUIREMENTS.md](COMPETITION_REQUIREMENTS.md)).
 
 ---

@@ -4,7 +4,7 @@
 **Live app:** <https://study-copilot-xd5s.onrender.com/>  
 **Repository:** <https://github.com/ZJoker10/study-copilot> (MIT)
 
-> Deployment note (2026-12-26): code commit `381c800` is pushed fast-forward to `origin/competition/zyrelyx` and `origin/main` (including `508bed2` output-token/error classification, `49da1d5` per-draft quiz repair, and `381c800` atomic/idempotent grade persistence, full-gate repaired-quiz verification, sanitized errors, safe `/health` build id, and truthful UI/traces); CI passed. A live `/health` check at 00:20 UTC still returned no `build` field, so Render deployment of `381c800` is unverified. See [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md) and [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md).
+> Deployment note (2026-12-26): code commit `381c800` is pushed fast-forward to `origin/competition/zyrelyx` and `origin/main` (including `508bed2` output-token/error classification, `49da1d5` per-draft quiz repair, and `381c800` atomic/idempotent grade persistence, full-gate repaired-quiz verification, sanitized errors, safe `/health` build id, and truthful UI/traces); CI passed. Live Render deployment of `381c800` was verified at 00:22:11 UTC via `/health` reporting `build: 381c800fd2370552d4507a07accc615645ff89fa`, plus root 200, new static UI labels, and empty-first `/api/state`; no live-Groq E2E was rerun on `381c800`. See [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md) and [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md).
 
 ## The problem
 

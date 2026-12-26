@@ -1,7 +1,7 @@
 # Study Copilot — Architecture
 
 **Tagline:** Exam prep that fact-checks itself  
-**Scope:** Competition branch `competition/zyrelyx` at pushed code commit `381c800` (98 local tests; CI passed), verified against the repository code and the local test/evaluation gates described in [EVALUATION.md](EVALUATION.md), [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md), and the authoritative [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md). Live Render deployment of `381c800` is unverified as of 2026-12-26 00:20 UTC.
+**Scope:** Competition branch `competition/zyrelyx` at pushed code commit `381c800` (98 local tests; CI passed), verified against the repository code and the local test/evaluation gates described in [EVALUATION.md](EVALUATION.md), [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md), and the authoritative [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md). Live Render deployment of `381c800` was verified at 2026-12-26 00:22:11 UTC via `/health`/`/healthz` build id plus read-only root/static/empty-state checks; no live-Groq E2E was rerun on `381c800`.
 
 Study Copilot is a single FastAPI process with a static vanilla frontend and a SQLite database. Its defining property is an **evidence gate**: model output is accepted only after deterministic citation/claim/rubric checks and, when those pass, a fresh-context LLM judge. Unsupported answers, quiz questions, summaries, and grades are withheld or dropped instead of shown or saved. Answers and grades get at most one repair; each rejected quiz draft gets one repair attempt. Course summaries use deterministic quote checks only (no LLM judge or repair), and the fact-checker probe runs one judge call with no repair. Decisions are recorded in structured trace events.
 

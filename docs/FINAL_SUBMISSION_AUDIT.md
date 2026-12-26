@@ -1,6 +1,6 @@
 # Study Copilot — Final Submission Audit (2026-12-26, historical)
 
-> **Historical record — superseded by [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md).** This audit was written for `49da1d5` before the `381c800` hardening fixes, before `381c800` was pushed, and before the real-lecture-PDF Fake-provider browser E2E. Current verified state (code `381c800` pushed to `origin/main` and `origin/competition/zyrelyx`, 98 tests, CI success, Render deployment still unverified) is in the overnight final audit.
+> **Historical record — superseded by [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md).** This audit was written for `49da1d5` before the `381c800` hardening fixes, before `381c800` was pushed, and before the real-lecture-PDF Fake-provider browser E2E. Current verified state (code `381c800` pushed to `origin/main` and `origin/competition/zyrelyx`, 98 tests, CI success, Render serving build `381c800` verified via `/health` at 2026-12-26 00:22 UTC and read-only checks, live-Groq E2E not rerun) is in the overnight final audit.
 
 **Repository:** `/home/zeyad/study-copilot` · <https://github.com/ZJoker10/study-copilot> (MIT)  
 **Live app:** <https://study-copilot-xd5s.onrender.com/>  

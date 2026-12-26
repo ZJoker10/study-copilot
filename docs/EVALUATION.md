@@ -1,6 +1,6 @@
 # Study Copilot — Evaluation
 
-> Current code status (2026-12-26): the authoritative final audit is [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md), covering pushed code commit `381c800` (98 pytest tests, Ruff clean, JS syntax clean, same 36/36 byte-identical synthetic evaluation). The live-model notes below are historical observations on earlier commits/local `49da1d5` and are not live-model evaluation of `381c800`.
+> Current code status (2026-12-26): the authoritative final audit is [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md), covering pushed code commit `381c800` (98 pytest tests, Ruff clean, JS syntax clean, same 36/36 byte-identical synthetic evaluation). Render deployment of `381c800` is verified via `/health` at 2026-12-26 00:22 UTC and read-only checks; no live-Groq E2E was rerun on `381c800`. The live-model notes below are historical observations on earlier commits/local `49da1d5` and are not live-model evaluation of `381c800`.
 
 This document describes the offline evaluation suite in `tests/evaluation/` and
 what its results do and do not show.
