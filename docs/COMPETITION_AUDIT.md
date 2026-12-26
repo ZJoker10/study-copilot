@@ -2,7 +2,7 @@
 
 Audit date: **2026-12-25** (historical baseline audit). Baseline audited: `main` @ `8a92a46` (tag `v1.0-submission`), 69 passing tests, live app at <https://study-copilot-xd5s.onrender.com/>. Working branch: `competition/zyrelyx`.
 
-> **Historical record — superseded for current status.** Since this baseline audit, Phases A–D and H1 were pushed/deployed as `a7adb01`, and local commits `508bed2`/`49da1d5` added live-quiz token-budget and per-draft repair fixes (92 tests local). See [FINAL_SUBMISSION_AUDIT.md](FINAL_SUBMISSION_AUDIT.md) for current state, risk register, and CONDITIONAL GO rationale.
+> **Historical record — superseded for current status.** Since this baseline audit, Phases A–D and H1 were pushed/deployed as `a7adb01`, and commits through `381c800` added live-quiz token-budget/error-classification and per-draft repair fixes, atomic/idempotent grade persistence, sanitized errors, safe `/health` build id, and truthful UI/traces (98 tests; pushed to `origin/main` and `origin/competition/zyrelyx`, CI passed; Render deployment of `381c800` unverified). See [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md) for the authoritative current state, verdict, score, and remaining actions.
 
 This audit is deliberately blunt. It separates what the code actually does from what the existing write-up claims, then ranks improvements by judging weight and risk. Requirement-by-requirement compliance is in `docs/COMPETITION_REQUIREMENTS.md`.
 

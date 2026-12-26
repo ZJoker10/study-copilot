@@ -1,17 +1,18 @@
 # Study Copilot — Final Submission Checklist
 
-Status snapshot: **2026-12-26** (code HEAD `49da1d5` plus this audit-doc refresh; no push/deploy of the latest fixes, no tag move, and no Devpost submission has been performed for them). Earlier approved work through `a7adb01` is pushed to `origin/main` and `origin/competition/zyrelyx` and deployed on Render.
+Status snapshot: **2026-12-26** (code HEAD `381c800` pushed fast-forward to `origin/competition/zyrelyx` and `origin/main`, with the final documentation commit on top; GitHub Actions for `381c800` passed). No tag was moved, and no Devpost submission exists. A live `/health` check at 00:20 UTC still had no `build` identifier, so Render deployment of `381c800` is **unverified**.
 Official deadline: **2026-12-31 20:45 IST / 15:15 UTC / 10:15 EST** (see [COMPETITION_REQUIREMENTS.md](COMPETITION_REQUIREMENTS.md)).
-Full audit and risk register: [FINAL_SUBMISSION_AUDIT.md](FINAL_SUBMISSION_AUDIT.md).
+Authoritative full audit: [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md) (supersedes the earlier [FINAL_SUBMISSION_AUDIT.md](FINAL_SUBMISSION_AUDIT.md)).
 
-This checklist separates what is **done and inspectable in the repository**, what requires an **entrant action** (identity/eligibility/Devpost), and what is **waiting for explicit approval** (push/deploy/video recording). Do not mark an item done without evidence.
+This checklist separates what is **done and inspectable in the repository**, what requires an **entrant action** (identity/eligibility/Devpost), and what still requires **verification or explicit approval** (deployment check, video publication, organizer contact). Do not mark an item done without evidence.
 
 ## 1. Branch and commit reference
 
 | Ref | Commit | Meaning |
 |---|---|---|
-| local `main` | `8a92a46` | Pre-competition release |
-| `origin/main` / `origin/competition/zyrelyx` | `a7adb01` | Pushed and deployed on Render; includes Phase A–D, H1 demo-cache fix, and 50 MB upload limit |
+| local `main` | `8a92a46` | Pre-competition release; left untouched (not reset/synced) |
+| `origin/main` / `origin/competition/zyrelyx` | `381c800` + final docs commit | Pushed fast-forward; includes Phase A–D, H1, 50 MB upload limit, H2/H3 quiz fixes, atomic/idempotent grade persistence, sanitized errors, safe `/health` build id, and truthful UI/traces |
+| live Render `/health` | no `build` field at 2026-12-26 00:20 UTC | Deployment of `381c800` **unverified**; takes effect only when `/health` reports `build: 381c800...` (or matching pushed commit) |
 | tag `v1.0-submission` | `8a92a46` | Existing tag on `main`; not moved |
 | `backup-before-final` | `4895e79` | Backup ref; unchanged |
 | `competition/zyrelyx` | `7ce9b1e` | Phase A: structured trace events, claim-level verification, exact planner budgets |
@@ -21,17 +22,18 @@ This checklist separates what is **done and inspectable in the repository**, wha
 | `competition/zyrelyx` | `15e248a` | Phase D: architecture, pitch, final demo script, README refresh, checklist/limitations/attribution, and archive banners on stale docs |
 | `competition/zyrelyx` | `01071c5` | H1 fix: stop sharing workspace-owned quiz IDs in demo cache; final adversarial review |
 | `competition/zyrelyx` | `a7adb01` | Raise default PDF upload limit to 50 MB (env-configurable) |
-| `competition/zyrelyx` | `508bed2` | **Local only:** use `LLM_MAX_OUTPUT_TOKENS=4096`; classify Groq `json_validate_failed` as `LLMInvalidOutput` |
-| `competition/zyrelyx` | `49da1d5` | **Local only:** repair every deterministically rejected quiz draft once; require verbatim quotes |
-| `competition/zyrelyx` | audit-doc commit on top of `49da1d5` (run `git log -1 --format=%H`) | **Local only:** this audit-doc refresh |
+| `competition/zyrelyx` | `508bed2` | Pushed: use `LLM_MAX_OUTPUT_TOKENS=4096`; classify Groq `json_validate_failed` as `LLMInvalidOutput` |
+| `competition/zyrelyx` | `49da1d5` | Pushed: repair every deterministically rejected quiz draft once; require verbatim quotes |
+| `competition/zyrelyx` | `381c800` | Pushed: atomic/idempotent grade persistence, full-gate repaired-quiz verification, sanitized errors, safe `/health` build id, truthful UI/traces, reload quiz restore, 98-test suite |
+| `competition/zyrelyx` | final docs commit on top of `381c800` | Current docs refresh + [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md) |
 
-GitHub history and existing tags were not rewritten. Pushing `508bed2`/`49da1d5`/audit docs and deploying require new explicit approval.
+GitHub history and existing tags were not rewritten; no force-push, rebase, tag move, or local `main` reset was performed. No Render env vars were changed and no manual deploy or video upload was triggered.
 
 ## 2. Official deliverables
 
 | ID | Requirement | Status | Evidence / next action |
 |---|---|---|---|
-| D1 | Working build and live deployment | **Partially met** | Live URL <https://study-copilot-xd5s.onrender.com/> serves `a7adb01` (`/health` returned HTTP 200 `{"status":"ok","version":"1.0.0"}` on 2026-12-26). Local commits `508bed2`/`49da1d5` are verified locally but not deployed; deploy only after approval, then check in a fresh incognito window. Live responses reported `primary_model: openai/gpt-oss-20b`; verify Render env model before submission. |
+| D1 | Working build and live deployment | **Partially met** | Source `381c800` is pushed to `origin/main` and `origin/competition/zyrelyx` with CI success. Live URL <https://study-copilot-xd5s.onrender.com/> returned HTTP 200 for `/` and `/health` on 2026-12-26, but `/health` body was `{"status":"ok","version":"1.0.0"}` with no `build` field at 00:20 UTC, so deployment of `381c800` is **unverified**. Check a fresh `/health` for `build` and run an incognito E2E once Render deploys. Live responses previously reported `primary_model: openai/gpt-oss-20b`; verify Render env model before submission. |
 | D2 | Clean source code and architecture documentation | **Met in repo** | Public repo, MIT license, [ARCHITECTURE.md](ARCHITECTURE.md) with Mermaid diagrams, README links, module/API/data-model sections. |
 | D3 | Technical walkthrough video (2–4 min, Public/Unlisted) | **Not met** | Script ready: [COMPETITION_DEMO_SCRIPT.md](COMPETITION_DEMO_SCRIPT.md). Record after approved deployment, upload as Public/Unlisted, verify logged-out playback, add URL to Devpost. |
 | D4 | Architecture and setup summary | **Met in repo** | [ARCHITECTURE.md](ARCHITECTURE.md), [COMPETITION_PITCH.md](COMPETITION_PITCH.md), README setup/tests/limitations/attribution; copy final summary into Devpost. |
@@ -55,15 +57,16 @@ env -u PYTHONPATH .venv/bin/python -m pytest tests/evaluation -q
 
 Observed results on the current branch (rerun after any code change):
 
-- [x] **Automated tests:** `92 passed` (`pytest -q`; one upstream `StarletteDeprecationWarning` from FastAPI TestClient, no failures).
-- [x] **Lint:** `ruff check .` → `All checks passed!`
+- [x] **Automated tests (`381c800`):** `98 passed` (`env -u PYTHONPATH PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m pytest -o addopts="" -p no:cacheprovider -q`; one upstream `StarletteDeprecationWarning` from FastAPI TestClient, no failures). GitHub Actions for `381c800` on `main` completed with `success` (run 51869864943).
+- [x] **Lint:** `env -u PYTHONPATH .venv/bin/ruff check --no-cache .` → `All checks passed!`
 - [x] **JavaScript syntax:** `node --check app/static/app.js` → clean.
-- [x] **Evaluation suite:** **36 / 36 checks across 8 scenarios**, pass rate 1.0; committed `latest_report.json`/`latest_report.md` match a fresh run byte-for-byte (verified by `tests/evaluation/test_evaluation_suite.py`). Labeled synthetic/deterministic, not live-model accuracy. See [EVALUATION.md](EVALUATION.md).
+- [x] **Evaluation suite:** **36 / 36 checks across 8 scenarios**, pass rate 1.0; committed `latest_report.json`/`latest_report.md` match a fresh run byte-for-byte (`JSON_MATCH`, `MD_MATCH`). Labeled synthetic/deterministic, not live-model accuracy. See [EVALUATION.md](EVALUATION.md).
 - [x] **Local browser E2E smoke (Playwright headless Chromium, local server with `FakeLLMProvider`, 1440×1000 and 390×844):** empty-first start (empty card visible, 0 doc cards, 0 example buttons), demo activation (4 docs, CS 210 title, 3 suggested questions), fact-checker **REJECTED** (`unsupported`) with trace auto-expanded (`aria-expanded=true`, 5 trace items), grounded Ask showing a cited answer with loading hidden, 2-question quiz + wrong-answer grade **GRADE VERIFIED** with plan v2 and trace `verify_grade` + `replan`, **Reset workspace** returning to empty (0 docs, 0 example buttons), mobile tabs visible and Study tools pane reachable. No console errors, page errors, failed requests, or HTTP ≥400 responses. This was local with the fake provider, not the live Groq deployment.
+- [x] **Real-lecture-PDF browser E2E on `381c800` (Playwright + source-driven `FakeLLMProvider`, local, Dec 26, 2026):** uploaded real `L07_linear_classifiers.pdf` (2 pages, verified summary labelled `Cited quotes checked verbatim`), asked a question with citation `[1] L07_linear_classifiers.pdf, p. 1` and 1 highlighted verbatim mark, repeated the question as a fresh non-cached run, generated and graded a 2-question quiz (`GRADE VERIFIED`, plan v2, final `6 / 6`), reloaded and restored the persisted quiz, uploaded real `L12_ann.pdf` into the same course, checked mobile tabs/Study tools, and verified a demo workspace's second identical ask is labelled `Checked · cached demo result (no fresh model or verifier call)` with `Cached demo answer reused`. No console/page/network errors. Local Fake-provider evidence, not live Groq or Render.
 - [x] **Local curl smoke (uvicorn + fake provider):** `/health` returns 200 with CSP and hardening headers; cross-origin `POST /api/ask` with `Origin: https://evil.example` returns HTTP 403 `BAD_ORIGIN`; fresh cookie `/api/state` is `empty: true`; explicit demo activation yields 4 documents, 4 topics, plan version 1; cross-origin `POST /api/reset` returns 403 and leaves the demo intact.
-- [x] **Hardening tests (`tests/test_hardening.py`, `tests/test_agents.py`, `tests/test_core.py`):** security headers/CSP on `/`, `/health`, assets, errors and relaxed `/docs` CSP; Origin allow/deny (evil, `null`, same-origin, `ALLOWED_ORIGINS`, proxy headers, no cookie minted on rejection); sync/async `RUN_DEADLINE_S=0.0` fail-closed 504 with persisted failed run and no cache; bounded LRU demo cache; grade verification details returned/traced/persisted; judge-rejected grade withheld without saving or plan mutation; legacy `answers` table migration adds `verification_json`.
-- [x] **Local real-Groq checks on `49da1d5` (`openai/gpt-oss-20b`, Dec 26, 2026; local scripts, not Render):** quiz count=2 succeeded in 3.2 s with 2 verified questions; quiz count=4 succeeded in 61.9 s with 2 verified survivors out of 4 (2 deterministically rejected drafts each repaired once; 1 judge-rejected, 1 accepted) after multiple 429 waits; quiz→grade `"I don't know."`→plan succeeded in ~43 s with attempt-1 missing-citation rejection, repair, judge support, saved `0/7`, plan v2; probe+ask succeeded in 4.46 s with one 429. Free-tier headers showed 8,000 TPM / 100 requests/day. These are small-sample local observations, not a benchmark or proof of live Render behavior.
-- [ ] **Post-deploy live check (pending approval):** fresh incognito E2E against a deployment containing `508bed2`/`49da1d5`; update README live notes with date/result; verify CSP does not break fonts/scripts and no console errors; confirm which Groq model Render actually uses.
+- [x] **Hardening tests (`tests/test_hardening.py`, `tests/test_agents.py`, `tests/test_core.py`, `tests/test_ui.py`):** security headers/CSP on `/`, `/health`, assets, errors and relaxed `/docs` CSP; Origin allow/deny (evil, `null`, same-origin, `ALLOWED_ORIGINS`, proxy headers, no cookie minted on rejection); sync/async `RUN_DEADLINE_S=0.0` fail-closed 504 with persisted failed run and no cache; bounded LRU demo cache; grade verification details returned/traced/persisted; judge-rejected grade withheld without saving or plan mutation; legacy `answers` table migration adds `verification_json`; repaired quiz drafts pass full batch-judge verification; grade rollback/idempotent replay/different-key/retry-safe finalization; sanitized INTERNAL errors; safe `/health` build id; latest-quiz restore and truthful UI copy; note that the pre-`381c800` 92-test local real-Groq checks below are historical evidence, not rerun on `381c800`.
+- [x] **Historical local real-Groq checks on `49da1d5` (`openai/gpt-oss-20b`, Dec 26, 2026; local scripts, not Render):** quiz count=2 succeeded in 3.2 s with 2 verified questions; quiz count=4 succeeded in 61.9 s with 2 verified survivors out of 4 (2 deterministically rejected drafts each repaired once; 1 judge-rejected, 1 accepted) after multiple 429 waits; quiz→grade `"I don't know."`→plan succeeded in ~43 s with attempt-1 missing-citation rejection, repair, judge support, saved `0/7`, plan v2; probe+ask succeeded in 4.46 s with one 429. Free-tier headers showed 8,000 TPM / 100 requests/day. These are small-sample local observations, not a benchmark or proof of live Render behavior.
+- [ ] **Post-deploy live check:** confirm `/health` reports the pushed build id (no `build` field at 2026-12-26 00:20 UTC); run a fresh incognito E2E against the deployment; update README live notes with date/result; verify CSP does not break fonts/scripts and no console errors; confirm which Groq model Render actually uses.
 
 ## 4. Entrant and eligibility actions (not satisfiable from the repository)
 
@@ -73,7 +76,7 @@ From [COMPETITION_REQUIREMENTS.md](COMPETITION_REQUIREMENTS.md) §2 and §7. The
 - [ ] Confirm **student-only** eligibility. The overview restricts entry to students; the rules page does not mention student status and a public forum question was unanswered. If status is ambiguous, email `zyrelyx@gmail.com` before submitting and keep the reply (E2).
 - [ ] Confirm country/territory eligibility against Devpost registration terms (E3).
 - [ ] Decide individual vs team (1–4 members), ensure all members are listed on Devpost and nobody is on another entry (E4).
-- [ ] **Original build window / prior history:** all 45 commits reachable from code HEAD `49da1d5` are dated 2026-12-24 to 2026-12-26 (+01:00), inside the 2026-12-01 to 2026-12-31 submission window (audit-doc commits follow on 2026-12-26). However, the first commit is already a substantial scaffold, and earlier external hackathon/demo history cannot be proven or disproven by this repo. If any core code, prompts, or assets predate 2026-12-01 or were submitted elsewhere, disclose it to the organizer and ask for written confirmation. Never rewrite Git history (E5).
+- [ ] **Original build window / prior history:** all code commits reachable through `381c800` (47 commits before the final docs commit) are dated 2026-12-24 to 2026-12-26 (+01:00), inside the 2026-12-01 to 2026-12-31 submission window (final docs commit follows on 2026-12-26). However, the first commit is already a substantial scaffold, and earlier external hackathon/demo history cannot be proven or disproven by this repo. If any core code, prompts, or assets predate 2026-12-01 or were submitted elsewhere, disclose it to the organizer and ask for written confirmation. Never rewrite Git history (E5).
 - [ ] Confirm original work and that all third-party components are credited in both README and Devpost; accept IP/showcase terms on Devpost (E7, E8).
 - [ ] Keep written organizer replies; do not claim approval without a saved reply.
 
@@ -109,23 +112,23 @@ Use [COMPETITION_PITCH.md](COMPETITION_PITCH.md) and [ARCHITECTURE.md](ARCHITECT
 - [ ] **Project name:** Study Copilot
 - [ ] **Tagline:** Exam prep that fact-checks itself
 - [ ] **Live URL:** https://study-copilot-xd5s.onrender.com/ (test in incognito after deploy; note free-tier cold start in description)
-- [ ] **Repository URL:** https://github.com/ZJoker10/study-copilot (public; ensure the final competition commit is pushed only after approval)
-- [ ] **Video URL:** Public/Unlisted 2–4 min walkthrough (pending recording/upload; verify logged-out playback)
+- [ ] **Repository URL:** https://github.com/ZJoker10/study-copilot (public; `381c800` + final docs commit pushed to `origin/main` and `origin/competition/zyrelyx`)
+- [ ] **Video URL:** Public/Unlisted 2–4 min walkthrough (pending live recording/upload; local labeled Fake-provider preview exists at `/home/zeyad/Desktop/study-copilot-local-demo.mp4` and is not the final walkthrough)
 - [ ] **Built With:** list every component from §5 (Python, FastAPI, Uvicorn, httpx, Pydantic, pypdf, python-multipart, reportlab, SQLite/FTS5, Groq, optional Google Gemini, Google Fonts, Render, GitHub Actions)
 - [ ] **Architecture & Setup Summary:** concise description linking to README + `docs/ARCHITECTURE.md`; cover design, model/tool integrations, error/edge-case handling, how to run/test
-- [ ] **How we tested:** 92-test pytest suite, 36/36 synthetic guardrail evaluation with byte-identical reports, local Playwright smoke, and clearly separated live/local-model observations with dates/models (including free-tier 429 waits and small-sample counts); do **not** present synthetic results as live-model accuracy
+- [ ] **How we tested:** 98-test pytest suite on `381c800`, 36/36 synthetic guardrail evaluation with byte-identical reports, local Playwright smoke plus real-lecture-PDF Fake-provider E2E, and clearly separated live/local-model observations with dates/models (including free-tier 429 waits and small-sample counts); do **not** present synthetic or Fake-provider results as live-model accuracy
 - [ ] **Limitations:** honest limits from README/ARCHITECTURE (ephemeral Render disk, anonymous workspaces, keyword retrieval only, no OCR/accounts, probe needs live judge, free-tier latency/quota)
 - [ ] **Screenshots/media:** `docs/fact-checker-rejection.png` and `docs/plan-change.png` (captured on `main` @ `8a92a46`; refresh after deploy if desired)
 - [ ] **Team/member list:** complete before deadline
 - [ ] **Final review:** every link works logged out, no secrets/`.env` content in repo or video, README renders on GitHub, Mermaid diagrams render, no unsupported eligibility/compliance claims
 - [ ] **Submit and save confirmation** (screenshot/email) before 2026-12-31 20:45 IST
 
-## 7. Pending explicit approval (not done)
+## 7. Pending verification / explicit approval (not done)
 
-- [ ] Push exact local commits `508bed2`, `49da1d5`, and the audit-doc refresh (on `competition/zyrelyx`; optionally fast-forward `main` or open a PR) to GitHub without force-pushing or moving `v1.0-submission`.
-- [ ] Deploy the approved commit to Render; run a fresh incognito live E2E (empty-first, demo, fact-checker rejection, ask, quiz/grade, plan change, study guide, own PDF upload, reset), record results/date/model in README.
-- [ ] Record and upload the final 3-minute walkthrough using [COMPETITION_DEMO_SCRIPT.md](COMPETITION_DEMO_SCRIPT.md), accounting for free-tier 429 waits.
-- [ ] Resolve eligibility/build-window questions with `zyrelyx@gmail.com` and retain written replies; do not claim approval without a saved reply.
+- [x] Push code commits through `381c800` fast-forward to `origin/competition/zyrelyx` and `origin/main`, plus the final documentation commit, without force-pushing or moving `v1.0-submission`.
+- [ ] Verify Render deployment of `381c800` via `/health` (`build` field was still absent at 2026-12-26 00:20 UTC); do not trigger a manual production deploy or change Render env vars without explicit approval. Then run a fresh incognito live E2E (empty-first, demo, fact-checker rejection, ask, quiz/grade, plan change, study guide, own PDF upload, reset), record results/date/model in README.
+- [ ] Record and upload the final 3-minute walkthrough using [COMPETITION_DEMO_SCRIPT.md](COMPETITION_DEMO_SCRIPT.md), accounting for free-tier 429 waits; upload/publish requires explicit approval. A genuine local labeled Fake-provider preview (`/home/zeyad/Desktop/study-copilot-local-demo.mp4`, 22.08 s) exists but is not the final live walkthrough.
+- [ ] Resolve eligibility/build-window questions with `zyrelyx@gmail.com` and retain written replies; no organizer message has been sent and no approval is claimed.
 - [ ] Publish the Devpost submission and save confirmation before 2026-12-31 20:45 IST.
 
-Until those approvals are given, `508bed2`/`49da1d5` and the audit-doc refresh stay local and the live app remains on `a7adb01`.
+Until deployment, upload, and eligibility are verified, the live app may still serve an older build and the submission remains **CONDITIONAL GO** as stated in [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md).

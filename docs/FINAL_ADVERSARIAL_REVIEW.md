@@ -1,9 +1,11 @@
 # Study Copilot — Final Adversarial Review
 
-**Original review date:** 2026-12-25. **Updated:** 2026-12-26 (H2/H3 addendum below; current-state audit in [FINAL_SUBMISSION_AUDIT.md](FINAL_SUBMISSION_AUDIT.md)).
-**Branch:** `competition/zyrelyx` (original review: `01071c5`, local unpushed; current code HEAD: `49da1d5`).
+> **Historical record — current state is in [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md).** The review below covers through `49da1d5` (92 tests). Subsequent commit `381c800` adds full-gate quiz-repair verification, atomic/idempotent grade persistence, sanitized internal errors, safe `/health` build id, and truthful UI/trace fixes (98 tests); `381c800` is pushed to `origin/competition/zyrelyx` and `origin/main`, CI passed, and Render deployment of `381c800` remains unverified.
+
+**Original review date:** 2026-12-25. **Updated:** 2026-12-26 (H2/H3 addendum below; superseded by the overnight final audit for `381c800`).
+**Branch:** `competition/zyrelyx` (original review: `01071c5`, local unpushed; code HEAD at this review: `49da1d5`; later code HEAD: `381c800`).
 **Commits reviewed originally:** `7ce9b1e` (Phase A), `57a7040` (Phase B), `fd860e6` (Phase C), `15e248a` (Phase D docs), `d036844` (Phase D metadata), plus the post-review H1 fix described in §7 (`01071c5`). Later commits `a7adb01` (50 MB upload limit), `508bed2` (output-token budget/Groq error classification), and `49da1d5` (per-draft quiz repair) are covered by the addendum.
-**Live URL:** <https://study-copilot-xd5s.onrender.com/> served `main` @ `8a92a46` at original review time; as of 2026-12-26 it serves `a7adb01` (pushed to `origin/main` and `origin/competition/zyrelyx` and deployed). `508bed2`/`49da1d5` remain local pending explicit approval.
+**Live URL:** <https://study-copilot-xd5s.onrender.com/> served `main` @ `8a92a46` at original review time and `a7adb01` later on 2026-12-26. Code through `381c800` is now pushed, but a live `/health` check at 00:20 UTC still lacked a `build` identifier, so deployment of `381c800` is unverified.
 **Official competition:** Zyrelyx Global AI Hackathon (`zyrelyx-global-ai-hackathon.devpost.com`), deadline 2026-12-31 20:45 IST (see [COMPETITION_REQUIREMENTS.md](COMPETITION_REQUIREMENTS.md)).
 
 ---

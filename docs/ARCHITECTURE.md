@@ -1,7 +1,7 @@
 # Study Copilot — Architecture
 
 **Tagline:** Exam prep that fact-checks itself  
-**Scope:** Competition branch `competition/zyrelyx`, verified against the repository code and the local test/evaluation gates described in [EVALUATION.md](EVALUATION.md) and [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md).
+**Scope:** Competition branch `competition/zyrelyx` at pushed code commit `381c800` (98 local tests; CI passed), verified against the repository code and the local test/evaluation gates described in [EVALUATION.md](EVALUATION.md), [SUBMISSION_CHECKLIST.md](SUBMISSION_CHECKLIST.md), and the authoritative [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md). Live Render deployment of `381c800` is unverified as of 2026-12-26 00:20 UTC.
 
 Study Copilot is a single FastAPI process with a static vanilla frontend and a SQLite database. Its defining property is an **evidence gate**: model output is accepted only after deterministic citation/claim/rubric checks and, when those pass, a fresh-context LLM judge. Unsupported answers, quiz questions, summaries, and grades are withheld or dropped instead of shown or saved. Answers and grades get at most one repair; each rejected quiz draft gets one repair attempt. Course summaries use deterministic quote checks only (no LLM judge or repair), and the fact-checker probe runs one judge call with no repair. Decisions are recorded in structured trace events.
 
@@ -175,7 +175,7 @@ Workspace isolation is enforced in data-access queries (courses, runs, pages, st
 - **Automated suite:** 92 tests (`pytest -q`), `ruff check .` clean, `node --check app/static/app.js` clean. Tests cover contracts, migrations, FTS retrieval, verifier gates, planner budgets, API workflows, uploads, provider fallback and output-budget/error classification, per-draft quiz repair, async runs, UI copy/design invariants, hardening (headers, Origin, deadline, LRU cache, grade verification persistence), and the evaluation wrapper.
 - **Deterministic evaluation suite:** `tests/evaluation/` runs 8 scenarios and 36 checks offline with `FakeLLMProvider` against the real service/database/planner/workflow code; the committed `latest_report.json` and `latest_report.md` are byte-identical to fresh runs. Results are synthetic guardrail checks, not live-model accuracy (see [EVALUATION.md](EVALUATION.md)).
 - **Local browser smoke (fake provider):** desktop and mobile checks passed for empty-first start, demo activation, fact-checker `REJECTED`, grounded ask with citation, quiz + wrong-answer grade `GRADE VERIFIED` + plan change + trace `verify_grade`/`replan`, reset returning to empty, and mobile tabs, with no console/page/network errors.
-- **Live measurements** in `README.md` are dated observations: the historical `main` @ `8a92a46` runs, the live `a7adb01` deployment observation (`primary_model: openai/gpt-oss-20b`), and the local real-Groq reproduction on `49da1d5` (`openai/gpt-oss-20b`; 3.2 s for a 2-question quiz, 61.9 s for a 4-question quiz returning 2 verified survivors, 43.0 s for a grade due to 429 retries). They are separate from the synthetic evaluation numbers, and render free-tier 429 waits remain a live risk.
+- **Live measurements** in `README.md` are dated observations: the historical `main` @ `8a92a46` runs, the live `a7adb01` deployment observation (`primary_model: openai/gpt-oss-20b`), and the historical local real-Groq reproduction on `49da1d5` (`openai/gpt-oss-20b`; 3.2 s for a 2-question quiz, 61.9 s for a 4-question quiz returning 2 verified survivors, 43.0 s for a grade due to 429 retries). They are separate from the synthetic evaluation and Fake-provider E2E evidence, and render free-tier 429 waits remain a live risk.
 
 ## 11. Known scalability limits and production path
 
@@ -207,6 +207,6 @@ A production path would add persistent managed Postgres/object storage, a durabl
 | `app/llm/` | Groq, Gemini, Fake providers and shared base types |
 | `app/export.py` | Deterministic reportlab study-guide PDF |
 | `app/templates/index.html`, `app/static/` | Three-pane UI, styles, DOM/trace rendering |
-| `tests/` | 92-test suite including `test_hardening.py`, `test_groq.py`, and `tests/evaluation/` |
+| `tests/` | 98-test suite including `test_hardening.py`, `test_groq.py`, `test_ui.py`, and `tests/evaluation/` |
 | `scripts/build_demo_course.py`, `seed/` | Demo course builder and original CS 210 lecture bundle |
 | `docs/` | Competition requirements/audit/architecture/evaluation/pitch/demo/checklist and historical notes |

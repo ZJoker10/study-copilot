@@ -1,11 +1,13 @@
-# Study Copilot — Final Submission Audit (2026-12-26)
+# Study Copilot — Final Submission Audit (2026-12-26, historical)
+
+> **Historical record — superseded by [OVERNIGHT_FINAL_AUDIT.md](OVERNIGHT_FINAL_AUDIT.md).** This audit was written for `49da1d5` before the `381c800` hardening fixes, before `381c800` was pushed, and before the real-lecture-PDF Fake-provider browser E2E. Current verified state (code `381c800` pushed to `origin/main` and `origin/competition/zyrelyx`, 98 tests, CI success, Render deployment still unverified) is in the overnight final audit.
 
 **Repository:** `/home/zeyad/study-copilot` · <https://github.com/ZJoker10/study-copilot> (MIT)  
 **Live app:** <https://study-copilot-xd5s.onrender.com/>  
 **Official event:** Zyrelyx Global AI Hackathon — <https://zyrelyx-global-ai-hackathon.devpost.com/rules>  
 **Deadline:** 2026-12-31 20:45 IST / 15:15 UTC / 10:15 EST  
-**Audited code state:** local branch `competition/zyrelyx` at `49da1d5` plus this audit-doc refresh.  
-**Deployed state:** `origin/main` and `origin/competition/zyrelyx` are at `a7adb01`; Render serves that build. Local commits `508bed2` and `49da1d5` are **not pushed or deployed**.
+**Audited code state:** local branch `competition/zyrelyx` at `49da1d5` plus the audit-doc refresh of that time.
+**Deployed state at that time:** `origin/main` and `origin/competition/zyrelyx` were at `a7adb01`; commits `508bed2` and `49da1d5` were local only (both were later pushed as ancestors of `381c800`).
 
 This is the consolidated final audit. It separates verified facts, small-sample live observations, synthetic evaluation, unresolved risks, and entrant-only actions. It supersedes earlier status snapshots where they differ.
 
