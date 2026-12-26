@@ -175,7 +175,7 @@
         <label for="question-input" class="sr-only">Your question</label>
         <textarea id="question-input" rows="3" maxlength="500" placeholder="Ask about your notes…" required></textarea>
         <div class="composer-row">
-          <span class="composer-note">Answers quote your PDFs. Progress and checks update live; free tier can take 20–40 seconds when busy.</span>
+          <span class="composer-note">Answers quote your PDFs. Progress and checks update live; free-tier model calls can take a minute or more when busy, while cached demo answers return immediately.</span>
           <button id="ask-btn" type="submit" class="secondary-btn">Ask my notes</button>
         </div>
       </form>
@@ -254,7 +254,7 @@
           </div>
           <h4>Test the fact-checker</h4>
           <p class="section-hint">Send a deliberately false claim with a real quote through the verifier to see it catch the contradiction.</p>
-          <p class="load-note">Usually a few seconds after the server is awake; live progress appears below and in How this was checked.</p>
+          <p class="load-note">Cached demo runs return immediately; a live free-tier call can take a minute or more when busy. Progress appears below and in How this was checked.</p>
           <p id="probe-hint" class="muted"></p>
           <button id="probe-btn" type="button" class="secondary-btn">Test the fact-checker</button>
           <div id="probe-loading" class="retro-loading hidden" role="status" aria-live="polite">

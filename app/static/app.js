@@ -285,7 +285,9 @@ function renderSummary(summary) {
   box.classList.remove("hidden");
   const head = el("div", undefined, "summary-head");
   head.appendChild(el("strong", "Course summary"));
-  head.appendChild(el("span", "Checked against your sources", "summary-badge"));
+  const badge = el("span", "Cited quotes checked verbatim", "summary-badge");
+  badge.title = "The summary text is model-written; only its cited quotes are checked word-for-word against the source pages.";
+  head.appendChild(badge);
   box.appendChild(head);
   box.appendChild(el("p", summary.text));
   box.appendChild(citationRow(summary.citations || []));
@@ -421,6 +423,17 @@ function renderState(state) {
     list.appendChild(card);
   }
   renderPlan(state.plan, state.mastery);
+  if (!quizState && !isEmpty && Array.isArray(state.questions) && state.questions.length) {
+    quizState = {
+      questions: state.questions,
+      index: 0,
+      results: {},
+      submissionIds: {},
+      requested: state.quiz_requested_count || state.questions.length,
+      restored: true,
+    };
+    renderQuizCard();
+  }
 }
 function renderPlan(plan, mastery) {
   const why = $("plan-why");
@@ -698,6 +711,17 @@ function setProgress(index, total) {
 function rubricMaxPoints(q) {
   return (q.rubric || []).reduce((sum, row) => sum + Number(row.points || 0), 0);
 }
+function newSubmissionId() {
+  if (window.crypto && typeof window.crypto.randomUUID === "function") {
+    return window.crypto.randomUUID();
+  }
+  return `sub-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+function submissionIdFor(index) {
+  if (!quizState.submissionIds) quizState.submissionIds = {};
+  if (!quizState.submissionIds[index]) quizState.submissionIds[index] = newSubmissionId();
+  return quizState.submissionIds[index];
+}
 function renderQuizSummary(area) {
   $("quiz-progress").classList.add("hidden");
   const questions = quizState.questions;
@@ -732,6 +756,14 @@ function renderQuizSummary(area) {
     if (rejected.length) parts.push(`${rejected.length} not verified`);
     if (skipped.length) parts.push(`${skipped.length} not answered`);
     done.appendChild(el("p", parts.join(" · "), "muted"));
+  }
+  if (quizState.requested && questions.length < quizState.requested) {
+    const dropped = Number(quizState.dropped || 0);
+    done.appendChild(el(
+      "p",
+      `You requested ${quizState.requested}; ${questions.length} verified question${questions.length === 1 ? " was" : "s were"} kept${dropped ? ` after ${dropped} draft${dropped === 1 ? "" : "s"} failed verification` : ""}.`,
+      "muted",
+    ));
   }
   done.appendChild(el("h4", "Review each question"));
   const review = el("div", undefined, "quiz-review");
@@ -774,12 +806,23 @@ function renderQuizSummary(area) {
   const retake = el("button", "Retake this quiz", "secondary-btn");
   retake.type = "button";
   retake.addEventListener("click", () => {
-    quizState = { questions, index: 0, results: {} };
+    quizState = {
+      questions,
+      index: 0,
+      results: {},
+      submissionIds: {},
+      requested: quizState.requested,
+      dropped: quizState.dropped,
+    };
     renderQuizCard();
     $("quiz-area").scrollIntoView({ block: "nearest", behavior: "smooth" });
   });
   done.appendChild(retake);
-  done.appendChild(el("p", "Retaking uses the same verified questions and resets this quiz's saved score.", "muted"));
+  done.appendChild(el(
+    "p",
+    "Retaking reuses the same verified questions. Each new verified grade is saved as another mastery attempt; earlier saved attempts are not deleted. This on-screen summary resets only locally.",
+    "muted",
+  ));
   area.appendChild(done);
 }
 function renderQuizCard() {
@@ -803,6 +846,20 @@ function renderQuizCard() {
   title.appendChild(icon("Quiz"));
   title.appendChild(el("span", `Question ${index + 1} of ${questions.length}`));
   card.appendChild(title);
+  if (quizState.restored) {
+    card.appendChild(el(
+      "p",
+      "Restored this course's latest verified quiz after reload. Earlier in-page results are not shown; answering again saves a new attempt.",
+      "muted",
+    ));
+  }
+  if (quizState.requested && questions.length < quizState.requested) {
+    card.appendChild(el(
+      "p",
+      `Fewer questions than requested: ${questions.length} of ${quizState.requested} drafts passed verification.`,
+      "muted",
+    ));
+  }
   card.appendChild(el("h3", q.topic || "Question"));
   card.appendChild(el("p", q.prompt, "quiz-prompt"));
   if (q.citations && q.citations.length) {
@@ -838,7 +895,11 @@ function renderQuizCard() {
         "/api/grade?async=1",
         {
           method: "POST",
-          body: JSON.stringify({ question_id: q.id, answer: input.value.trim() }),
+          body: JSON.stringify({
+            question_id: q.id,
+            answer: input.value.trim(),
+            submission_id: submissionIdFor(index),
+          }),
         },
         (run) => live.update(latestRunLabel(run, "Checking your answer against the rubric")),
       );
@@ -876,7 +937,16 @@ function renderQuizCard() {
         } else {
           out.appendChild(el("p", "No source citation for this grade.", "muted"));
         }
-        out.appendChild(el("p", `Plan v${res.plan_version} updated: ${res.reason_text}`, "muted"));
+        if (res.duplicate) {
+          out.appendChild(el(
+            "p",
+            "This submission was already saved earlier; it was reused and not counted again.",
+            "muted",
+          ));
+        }
+        if (res.plan_version !== undefined) {
+          out.appendChild(el("p", `Plan v${res.plan_version} updated: ${res.reason_text}`, "muted"));
+        }
       } else {
         quizState.results[index] = {
           status: "rejected",
@@ -900,6 +970,7 @@ function renderQuizCard() {
       next.addEventListener("click", () => { quizState.index += 1; renderQuizCard(); });
       out.appendChild(next);
       card.appendChild(out);
+      quizState.restored = false;
       if (res.saved) await refreshState();
       next.focus();
     } catch (err) {
@@ -987,7 +1058,11 @@ $("ask-form").addEventListener("submit", async (ev) => {
       (run) => live.update(latestRunLabel(run, "Searching your notes")),
     );
     showAnswer(res, question);
-    track(res.run_id);
+    if (res.cached) {
+      renderCachedAnswerTrace(res);
+    } else if (res.run_id) {
+      track(res.run_id);
+    }
   } catch (err) {
     if (err && !err.noticed && !err.superseded) notice(err.message || "Could not check the answer.");
   } finally {
@@ -1022,7 +1097,14 @@ $("quiz-form").addEventListener("submit", async (ev) => {
       notice("No verified questions could be built from these sources. Try another PDF or the demo course.");
       return;
     }
-    quizState = { questions: res.questions, index: 0, results: {} };
+    quizState = {
+      questions: res.questions,
+      index: 0,
+      results: {},
+      submissionIds: {},
+      requested: res.requested_count || res.questions.length,
+      dropped: res.dropped || 0,
+    };
     renderQuizCard();
   } catch (err) {
     if (err && !err.noticed && !err.superseded) notice(err.message || "Could not generate a quiz.");
@@ -1043,6 +1125,27 @@ function renderProbeResult(box, res) {
   card.appendChild(el("p", "The quote below is real; the claim contradicts it.", "muted"));
   card.appendChild(citationButton(res.citation, 1));
   box.appendChild(card);
+}
+function renderCachedAnswerTrace(res) {
+  const withheld = Boolean(res.withheld || !res.answerable);
+  renderTrace({
+    status: "succeeded",
+    events: [
+      {
+        agent: "Orchestrator",
+        from_agent: null,
+        action: "cached_answer",
+        status: "ok",
+        latency_ms: null,
+        summary: withheld
+          ? "Cached demo result reused; no fresh retrieval, model call, or verification. The cached result was withheld."
+          : "Cached demo answer reused; no fresh retrieval, model call, or verification.",
+        details: { cached: true, withheld },
+      },
+    ],
+  });
+  const status = $("trace-status");
+  status.textContent = "Checked · cached demo result (no fresh model or verifier call)";
 }
 function renderCachedProbeTrace(res) {
   const supported = res.verdict === "supported";

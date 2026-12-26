@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 import re
 import secrets
 import time
@@ -38,6 +39,8 @@ from app.pdfutil import (
 from app.prompts import SYSTEM_OVERVIEW
 from app.textutil import chunk_page_text, document_display_label, wrap_source
 
+logger = logging.getLogger(__name__)
+
 QUOTA_MESSAGE = (
     "The LLM provider's free quota or rate limit has been reached. "
     "Cached demo answers remain available; please try again later or switch providers."
@@ -65,6 +68,7 @@ _ACTION_KINDS = {
     "verify_grade": "verify",
     "repair_grade": "repair",
     "replan": "replan",
+    "reuse_grade": "grade",
     "model_used": "model",
     "check_citation": "verify",
     "integrity_probe": "verify",
@@ -608,6 +612,8 @@ class Service:
                 "mastery": [],
                 "plan": None,
                 "questions": [],
+                "quiz_id": None,
+                "quiz_requested_count": None,
                 "courses": self.list_courses(workspace_id),
                 "active_course_id": None,
                 "needs_upload": True,
@@ -663,11 +669,17 @@ class Service:
                 "WHERE m.course_id = ? ORDER BY t.position",
                 (course_id,),
             ).fetchall()
-            questions = [dict(r) for r in conn.execute(
-                "SELECT q.id, q.position, q.topic, q.prompt, q.expected_answer, q.rubric_json, "
-                "q.citations_json FROM questions q JOIN quizzes z ON z.id = q.quiz_id "
-                "WHERE z.course_id = ? ORDER BY z.id DESC, q.position LIMIT 8", (course_id,)
-            ).fetchall()]
+            latest_quiz = conn.execute(
+                "SELECT id, requested_count FROM quizzes WHERE course_id = ? "
+                "ORDER BY id DESC LIMIT 1", (course_id,)
+            ).fetchone()
+            questions = []
+            if latest_quiz:
+                questions = [dict(r) for r in conn.execute(
+                    "SELECT q.id, q.position, q.topic, q.prompt, q.expected_answer, q.rubric_json, "
+                    "q.citations_json FROM questions q WHERE q.quiz_id = ? ORDER BY q.position",
+                    (latest_quiz["id"],),
+                ).fetchall()]
             for q in questions:
                 q["rubric"] = json.loads(q.pop("rubric_json") or "[]")
                 q["citations"] = json.loads(q.pop("citations_json") or "[]")
@@ -705,6 +717,10 @@ class Service:
                 "mastery": [dict(r) for r in mastery_rows],
                 "plan": plan_data,
                 "questions": questions,
+                "quiz_id": latest_quiz["id"] if latest_quiz else None,
+                "quiz_requested_count": (
+                    latest_quiz["requested_count"] if latest_quiz else None
+                ),
                 "courses": self.list_courses(workspace_id),
                 "active_course_id": course_id,
                 "needs_upload": not docs,
@@ -972,10 +988,10 @@ class Service:
         def emit(
             agent: str, from_agent: str | None, action: str, status: str,
             latency_ms: float | None, summary: str, details: dict | None = None,
-            *, kind: str | None = None, attempt: int = 1,
+            *, kind: str | None = None, attempt: int = 1, enforce_deadline: bool = True,
         ) -> int:
             nonlocal seq
-            if action not in ("run_started", "run_finished"):
+            if enforce_deadline and action not in ("run_started", "run_finished"):
                 check_deadline()
             seq += 1
             return self._trace(
@@ -1029,7 +1045,8 @@ class Service:
             if callable(reset_meta):
                 reset_meta()
             result = work(run_id, emit, finish_event)
-            check_deadline()
+            # Do not fail a run after work has returned: durable side effects
+            # (saved grades, replans, persisted quizzes) are already committed.
             meta = getattr(self.llm, "last_call_meta", None)
             if isinstance(meta, dict) and meta.get("model"):
                 model = str(meta["model"])
@@ -1039,7 +1056,8 @@ class Service:
                     summary = f"Model: {fallback} (fallback from {meta['primary_model']})"
                 else:
                     summary = f"Model: {model}"
-                emit("Orchestrator", None, "model_used", "ok", 0.0, summary, meta, kind="model")
+                emit("Orchestrator", None, "model_used", "ok", 0.0, summary, meta,
+                     kind="model", enforce_deadline=False)
                 if isinstance(result, dict):
                     result["model"] = meta
             if isinstance(result, dict) and isinstance(result.get("issues"), list):
@@ -1065,9 +1083,13 @@ class Service:
             self._finish_run(run_id, "failed", error_code=friendly.code, error_message=friendly.message)
             raise friendly
         except Exception as e:
+            logger.exception("Unhandled error during %s run %s", kind, run_id)
+            public_message = "An internal error occurred."
             finish_run_event("failed", error_code="INTERNAL")
-            self._finish_run(run_id, "failed", error_code="INTERNAL", error_message=str(e))
-            raise AppError(500, "INTERNAL", "An internal error occurred.") from e
+            self._finish_run(
+                run_id, "failed", error_code="INTERNAL", error_message=public_message
+            )
+            raise AppError(500, "INTERNAL", public_message) from e
 
     def _demo_course_ids(self) -> set[int]:
         conn = self.db.connect()
@@ -1582,25 +1604,23 @@ class Service:
                     kind="verify", attempt=2,
                 )
                 try:
-                    ok, rep_issues, rep_detail = verifier.verify_answer_detailed(
-                        self.db, self.llm,
-                        GroundedAnswer(
-                            answerable=True, answer=repaired.expected_answer,
-                            citations=repaired.citations,
-                        ),
-                        context, course_id=course_id,
+                    # Re-judge the whole repaired question (citations + prompt/rubric
+                    # support), not just its expected answer, so a repaired draft
+                    # cannot slip past the same question gate as the first pass.
+                    repaired_rejected = verifier.verify_questions_batch(
+                        self.db, self.llm, [repaired], context, course_id=course_id
                     )
                 except Exception:
                     finish(ev, "failed", (time.monotonic() - t_rv) * 1000,
                            "question verification failed")
                     raise
+                rep_issues = repaired_rejected.get(0, [])
+                ok = not rep_issues
                 finish(
                     ev, "ok" if ok else "rejected", (time.monotonic() - t_rv) * 1000,
                     "; ".join(rep_issues) if rep_issues else "supported",
-                    {"issues": rep_issues, "claims": rep_detail.get("claims", []),
-                     "citation_checks": rep_detail.get("citation_checks", []),
-                     "judge_called": rep_detail.get("judge_called", False),
-                     "verdict": rep_detail.get("verdict"), "attempt": 2},
+                    {"issues": rep_issues, "verified": ok,
+                     "verdict": "supported" if ok else "unsupported", "attempt": 2},
                 )
                 if ok:
                     accepted.append(repaired)
@@ -1640,6 +1660,7 @@ class Service:
                 conn.close()
             return {
                 "quiz_id": quiz_id,
+                "requested_count": count,
                 "questions": [
                     {"id": question_ids[i], "topic": q.topic, "prompt": q.prompt,
                      "rubric": [r.model_dump() for r in q.rubric],
@@ -1658,7 +1679,7 @@ class Service:
 
     def grade(
         self, workspace_id: int, question_id: int, student_answer: str,
-        async_mode: bool = False,
+        async_mode: bool = False, idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         conn = self.db.connect()
         try:
@@ -1684,7 +1705,49 @@ class Service:
         )
         max_points = sum(r.points for r in rubric_models)
 
+        def stored_result(row_data: Any) -> dict[str, Any]:
+            if row_data["result_json"]:
+                data = json.loads(row_data["result_json"])
+            else:
+                data = {
+                    "saved": True,
+                    "awarded_points": row_data["awarded_points"],
+                    "max_points": row_data["max_points"],
+                    "feedback": row_data["feedback"] or "",
+                    "missing_points": json.loads(row_data["missing_points_json"] or "[]"),
+                    "citations": json.loads(row_data["citations_json"] or "[]"),
+                    "verification": json.loads(row_data["verification_json"] or "{}"),
+                }
+            data["saved"] = True
+            data["duplicate"] = True
+            return data
+
+        def lookup_stored(key: str | None, conn_arg: Any = None) -> dict[str, Any] | None:
+            if not key:
+                return None
+            owns = conn_arg is None
+            lookup_conn = conn_arg or self.db.connect()
+            try:
+                existing = lookup_conn.execute(
+                    "SELECT * FROM answers WHERE question_id = ? AND submission_key = ?",
+                    (question_id, key),
+                ).fetchone()
+            finally:
+                if owns:
+                    lookup_conn.close()
+            return stored_result(existing) if existing else None
+
         def work(run_id: str, emit: Callable, finish: Callable) -> dict[str, Any]:
+            prior = lookup_stored(idempotency_key)
+            if prior is not None:
+                emit(
+                    "Orchestrator", "Quiz", "reuse_grade", "ok", 0.0,
+                    "Existing verified grade reused; no new model call or mastery update.",
+                    {"plan_version": prior.get("plan_version"), "duplicate": True},
+                    kind="grade", enforce_deadline=False,
+                )
+                return prior
+
             def verify_attempt(grade_obj, attempt: int):
                 ev = emit(
                     "Verifier", "Quiz", "verify_grade", "running", None,
@@ -1778,48 +1841,84 @@ class Service:
                     "saved": False, "withheld": True, "issues": issues,
                     "verification": verification,
                 }
-            conn = self.db.connect()
-            try:
-                conn.execute("BEGIN IMMEDIATE")
-                conn.execute(
-                    "INSERT INTO answers (question_id, quiz_id, run_id, student_answer, awarded_points, "
-                    "max_points, feedback, rubric_results_json, missing_points_json, citations_json, "
-                    "verification_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (question_id, row["quiz_id"], run_id, student_answer, grade_draft.awarded_points,
-                     max_points, grade_draft.feedback,
-                     json.dumps([r.model_dump() for r in grade_draft.rubric_results]),
-                     json.dumps(grade_draft.missing_points),
-                     json.dumps([c.model_dump() for c in grade_draft.citations]),
-                     json.dumps(verification), self.db.utcnow()),
-                )
-                conn.execute(
-                    "INSERT INTO mastery (course_id, topic, attempts, points_earned, points_possible, updated_at) "
-                    "VALUES (?, ?, 1, ?, ?, ?) ON CONFLICT(course_id, topic) DO UPDATE SET "
-                    "attempts = attempts + 1, points_earned = points_earned + excluded.points_earned, "
-                    "points_possible = points_possible + excluded.points_possible, updated_at = excluded.updated_at",
-                    (course_id, row["topic"] or 1, grade_draft.awarded_points, max_points, self.db.utcnow()),
-                )
-                conn.commit()
-            finally:
-                conn.close()
+            # One transaction covers the saved answer, the mastery update, the
+            # new plan version/change row, and the stored response used to make
+            # retries with the same submission key idempotent.
             t_plan = time.monotonic()
-            plan_result = planner.replan(self.db, course_id, "quiz_graded", quiz_id=row["quiz_id"])
+            replay: dict[str, Any] | None = None
+            result: dict[str, Any] | None = None
+            write_conn = self.db.connect()
+            try:
+                write_conn.execute("BEGIN IMMEDIATE")
+                if idempotency_key:
+                    replay = lookup_stored(idempotency_key, write_conn)
+                if replay is None:
+                    write_conn.execute(
+                        "INSERT INTO mastery (course_id, topic, attempts, points_earned, "
+                        "points_possible, updated_at) VALUES (?, ?, 1, ?, ?, ?) "
+                        "ON CONFLICT(course_id, topic) DO UPDATE SET "
+                        "attempts = attempts + 1, "
+                        "points_earned = points_earned + excluded.points_earned, "
+                        "points_possible = points_possible + excluded.points_possible, "
+                        "updated_at = excluded.updated_at",
+                        (course_id, row["topic"] or 1, grade_draft.awarded_points,
+                         max_points, self.db.utcnow()),
+                    )
+                    plan_result = planner.replan(
+                        self.db, course_id, "quiz_graded",
+                        quiz_id=row["quiz_id"], conn=write_conn,
+                    )
+                    result = {
+                        "saved": True,
+                        "awarded_points": grade_draft.awarded_points,
+                        "max_points": max_points,
+                        "feedback": grade_draft.feedback,
+                        "missing_points": grade_draft.missing_points,
+                        "citations": [c.model_dump() for c in grade_draft.citations],
+                        "plan_version": plan_result["version"],
+                        "reason_text": plan_result["reason_text"],
+                        "changes": plan_result["changes"],
+                        "verification": verification,
+                    }
+                    write_conn.execute(
+                        "INSERT INTO answers (question_id, quiz_id, run_id, student_answer, "
+                        "awarded_points, max_points, feedback, rubric_results_json, "
+                        "missing_points_json, citations_json, verification_json, "
+                        "submission_key, result_json, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (question_id, row["quiz_id"], run_id, student_answer,
+                         grade_draft.awarded_points, max_points, grade_draft.feedback,
+                         json.dumps([r.model_dump() for r in grade_draft.rubric_results]),
+                         json.dumps(grade_draft.missing_points),
+                         json.dumps([c.model_dump() for c in grade_draft.citations]),
+                         json.dumps(verification), idempotency_key,
+                         json.dumps(result), self.db.utcnow()),
+                    )
+                    write_conn.commit()
+                else:
+                    write_conn.rollback()
+            except Exception:
+                write_conn.rollback()
+                raise
+            finally:
+                write_conn.close()
+
+            if replay is not None:
+                emit(
+                    "Orchestrator", "Quiz", "reuse_grade", "ok", 0.0,
+                    "Existing verified grade reused; no new model call or mastery update.",
+                    {"plan_version": replay.get("plan_version"), "duplicate": True},
+                    kind="grade", enforce_deadline=False,
+                )
+                return replay
+            assert result is not None
             emit(
                 "Planner", "Verifier", "replan", "ok",
-                (time.monotonic() - t_plan) * 1000, plan_result["reason_text"],
-                {"version": plan_result["version"], "changes": plan_result["changes"]},
-                kind="replan",
+                (time.monotonic() - t_plan) * 1000, result["reason_text"],
+                {"version": result["plan_version"], "changes": result["changes"]},
+                kind="replan", enforce_deadline=False,
             )
-            return {
-                "saved": True, "awarded_points": grade_draft.awarded_points,
-                "max_points": max_points, "feedback": grade_draft.feedback,
-                "missing_points": grade_draft.missing_points,
-                "citations": [c.model_dump() for c in grade_draft.citations],
-                "plan_version": plan_result["version"],
-                "reason_text": plan_result["reason_text"],
-                "changes": plan_result["changes"],
-                "verification": verification,
-            }
+            return result
 
         return self._execute(
             workspace_id, course_id, "grade", work, async_mode=async_mode

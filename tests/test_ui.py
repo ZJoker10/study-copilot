@@ -74,6 +74,18 @@ def test_index_and_assets():
     tools = index.text.split('class="pane-body tools-scroll"', 1)[1]
     assert tools.index("How this was checked") < tools.index("Study guide PDF")
     assert tools.index("How this was checked") < tools.index("SYSTEM_SCAN.EXE")
+    # Truthfulness copy: no over-claimed summary badge, retake reset claim, or
+    # outdated 20-40s promise; cached trace and reload restore are labelled.
+    assert "Checked against your sources" not in js
+    assert "resets this quiz's saved score" not in js
+    assert "20–40 seconds" not in index.text
+    assert "Cited quotes checked verbatim" in js
+    assert "earlier saved attempts are not deleted" in js
+    assert "Fewer questions than requested" in js
+    assert "Cached demo answer reused" in js
+    assert "Restored this course's latest verified quiz after reload" in js
+    assert "free-tier model calls can take a minute or more" in index.text
+    assert "submission_id" in js
     assert "apply to a new problem" not in js
     assert "primary-btn" in js and "secondary-btn" in js
     css = client.get("/static/app.css").text

@@ -453,9 +453,9 @@ def test_quiz_repairs_every_rejected_draft(tmp_path):
         generation_items=[
             QuestionBatch(questions=bad_questions),
             QuestionRepair(question=QUESTION),
-            JudgeVerdict(verdict="supported", issues=[]),
+            BatchJudgeVerdict(verdicts=[BatchJudgeItem(index=0, verdict="supported", issues=[])]),
             QuestionRepair(question=QUESTION2),
-            JudgeVerdict(verdict="supported", issues=[]),
+            BatchJudgeVerdict(verdicts=[BatchJudgeItem(index=0, verdict="supported", issues=[])]),
         ]
     )
     svc = Service(
@@ -477,3 +477,274 @@ def test_quiz_repairs_every_rejected_draft(tmp_path):
     assert [c["purpose"] for c in llm._calls] == [
         "quiz_draft", "quiz_repair", "verify", "quiz_repair", "verify",
     ]
+    assert llm._calls[2]["schema"] is BatchJudgeVerdict
+    assert llm._calls[4]["schema"] is BatchJudgeVerdict
+
+
+def test_quiz_repair_is_rechecked_by_full_question_judge(tmp_path):
+    """A repaired draft with valid quotes must still pass the question-level judge."""
+    bad = Citation(doc_id="doc_demo_graphs", page=4, quote="Dijkstra needs positive weights.")
+    bad_question = QUESTION.model_copy(update={"citations": [bad]})
+    good_question = QUESTION2
+    llm = FakeLLMProvider(
+        generation_items=[
+            QuestionBatch(questions=[good_question, bad_question]),
+            BatchJudgeVerdict(verdicts=[
+                BatchJudgeItem(index=0, verdict="supported", issues=[]),
+            ]),
+            QuestionRepair(question=QUESTION),
+            BatchJudgeVerdict(verdicts=[
+                BatchJudgeItem(index=0, verdict="unsupported", issues=["Prompt is ambiguous."]),
+            ]),
+        ]
+    )
+    svc = Service(
+        Settings(
+            DATA_DIR=tmp_path / "data",
+            SEED_DIR=Settings().SEED_DIR,
+            LLM_PROVIDER="fake",
+            QUIZ_MIN_QUESTIONS=1,
+            RATE_RUNS_PER_MIN_WORKSPACE=1000,
+            RATE_RUNS_PER_MIN_IP=1000,
+            RATE_UPLOADS_PER_10MIN_IP=1000,
+        ),
+        llm=llm,
+    )
+    ws, _, _ = svc.get_or_create_workspace(None)
+    svc.activate_demo(ws)
+    result = svc.quiz(ws, count=2)
+    assert [c["purpose"] for c in llm._calls] == [
+        "quiz_draft", "verify", "quiz_repair", "verify",
+    ]
+    assert llm._calls[-1]["schema"] is BatchJudgeVerdict
+    assert QUESTION.prompt in llm._calls[-1]["user"]
+    assert QUESTION.expected_answer in llm._calls[-1]["user"]
+    assert len(result["questions"]) == 1
+    assert result["questions"][0]["prompt"] == good_question.prompt
+    assert result["dropped"] == 1
+    run = svc.get_run(ws, result["run_id"])
+    repair_verify = [e for e in run["events"] if e["action"] == "verify_questions" and e["attempt"] == 2]
+    assert len(repair_verify) == 1
+    assert repair_verify[0]["status"] == "rejected"
+    assert "Prompt is ambiguous." in repair_verify[0]["details"]["issues"]
+
+
+def _quiz_question_id(client: TestClient, llm: FakeLLMProvider) -> int:
+    llm.add_item(DRAFTS)
+    llm.add_item(JUDGE_BATCH)
+    assert client.get("/api/state").status_code == 200
+    _activate_demo(client)
+    quiz = client.post("/api/quiz", json={"count": 2})
+    assert quiz.status_code == 200, quiz.text
+    return quiz.json()["questions"][0]["id"]
+
+
+def _db_counts(service: Service) -> dict[str, int]:
+    conn = service.db.connect()
+    try:
+        return {
+            table: conn.execute(f"SELECT COUNT(*) AS n FROM {table}").fetchone()["n"]
+            for table in ("answers", "mastery", "plan_versions", "plan_changes")
+        }
+    finally:
+        conn.close()
+
+
+def test_grade_replan_failure_rolls_back_and_retry_is_idempotent(tmp_path, monkeypatch):
+    """A replan failure must roll back answer+mastery, and same-key retry counts once."""
+    import app.agents.planner as planner_mod
+
+    llm = FakeLLMProvider()
+    client = _client(tmp_path, llm)
+    qid = _quiz_question_id(client, llm)
+    service = client.app.state.service
+    before_counts = _db_counts(service)
+    before_plan = client.get("/api/state").json()["plan"]["version"]
+
+    original_replan = planner_mod.replan
+    state = {"failed": False}
+
+    def boom(*args, **kwargs):
+        if not state["failed"]:
+            state["failed"] = True
+            raise RuntimeError("boom /home/zeyad/private/key=SHOULD_NOT_LEAK")
+        return original_replan(*args, **kwargs)
+
+    monkeypatch.setattr(planner_mod, "replan", boom)
+    llm.add_item(GRADE)
+    llm.add_item(JudgeVerdict(verdict="supported", issues=[]))
+    first = client.post(
+        "/api/grade",
+        json={
+            "question_id": qid,
+            "answer": "All edge weights must be non-negative.",
+            "submission_id": "retry-1",
+        },
+    )
+    assert first.status_code == 500
+    assert first.json()["error"]["code"] == "INTERNAL"
+    assert first.json()["error"]["message"] == "An internal error occurred."
+    assert "SHOULD_NOT_LEAK" not in first.text
+    assert "/home/zeyad" not in first.text
+    assert _db_counts(service) == before_counts
+    assert client.get("/api/state").json()["plan"]["version"] == before_plan
+    failed_run = client.get("/api/runs/latest").json()["run"]
+    assert failed_run["status"] == "failed"
+    assert failed_run["error_code"] == "INTERNAL"
+    assert failed_run["error_message"] == "An internal error occurred."
+    assert "SHOULD_NOT_LEAK" not in json.dumps(failed_run)
+    assert not any(e["action"] == "model_used" for e in failed_run["events"])
+
+    # The failed attempt did not persist anything, so the same key can run fresh.
+    llm.add_item(GRADE)
+    llm.add_item(JudgeVerdict(verdict="supported", issues=[]))
+    calls_before_retry = len(llm._calls)
+    retry = client.post(
+        "/api/grade",
+        json={
+            "question_id": qid,
+            "answer": "All edge weights must be non-negative.",
+            "submission_id": "retry-1",
+        },
+    )
+    assert retry.status_code == 200, retry.text
+    accepted = retry.json()
+    assert accepted["saved"] is True
+    assert accepted.get("duplicate") is not True
+    assert accepted["plan_version"] == before_plan + 1
+    assert len(llm._calls) == calls_before_retry + 2
+    after_counts = _db_counts(service)
+    assert after_counts["answers"] == before_counts["answers"] + 1
+    assert after_counts["mastery"] == before_counts["mastery"] + 1
+    assert after_counts["plan_versions"] == before_counts["plan_versions"] + 1
+    assert after_counts["plan_changes"] == before_counts["plan_changes"] + 1
+
+    # Replaying the persisted submission returns the same result with no new work.
+    replay = client.post(
+        "/api/grade",
+        json={
+            "question_id": qid,
+            "answer": "All edge weights must be non-negative.",
+            "submission_id": "retry-1",
+        },
+    )
+    assert replay.status_code == 200, replay.text
+    body = replay.json()
+    assert body["saved"] is True
+    assert body["duplicate"] is True
+    assert body["plan_version"] == accepted["plan_version"]
+    assert len(llm._calls) == calls_before_retry + 2
+    assert _db_counts(service) == after_counts
+    replay_run = client.get(f"/api/runs/{body['run_id']}").json()
+    assert any(e["action"] == "reuse_grade" for e in replay_run["events"])
+    assert not any(e["action"] == "model_used" for e in replay_run["events"])
+
+
+def test_accepted_grade_with_different_submission_key_adds_new_attempt(tmp_path):
+    llm = FakeLLMProvider()
+    client = _client(tmp_path, llm)
+    qid = _quiz_question_id(client, llm)
+    service = client.app.state.service
+    before = _db_counts(service)
+    before_plan = client.get("/api/state").json()["plan"]["version"]
+    for key in ("key-a", "key-b"):
+        llm.add_item(GRADE)
+        llm.add_item(JudgeVerdict(verdict="supported", issues=[]))
+        res = client.post(
+            "/api/grade",
+            json={
+                "question_id": qid,
+                "answer": "All edge weights must be non-negative.",
+                "submission_id": key,
+            },
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["saved"] is True
+    after = _db_counts(service)
+    assert after["answers"] == before["answers"] + 2
+    assert after["plan_versions"] == before["plan_versions"] + 2
+    assert client.get("/api/state").json()["plan"]["version"] == before_plan + 2
+    conn = service.db.connect()
+    try:
+        mastery = conn.execute("SELECT attempts, points_earned FROM mastery").fetchone()
+    finally:
+        conn.close()
+    assert mastery["attempts"] == 2
+    assert mastery["points_earned"] == 6
+
+
+def test_grade_retry_is_safe_after_run_finalization_failure(tmp_path, monkeypatch):
+    llm = FakeLLMProvider()
+    client = _client(tmp_path, llm)
+    qid = _quiz_question_id(client, llm)
+    service = client.app.state.service
+    before = _db_counts(service)
+    original_finish = service._finish_run
+    failed_once = {"done": False}
+
+    def flaky_finish(run_id, status, result=None, error_code=None, error_message=None):
+        if status == "succeeded" and not failed_once["done"]:
+            failed_once["done"] = True
+            raise RuntimeError("disk full at /home/zeyad/private")
+        return original_finish(
+            run_id, status, result=result, error_code=error_code, error_message=error_message
+        )
+
+    monkeypatch.setattr(service, "_finish_run", flaky_finish)
+    llm.add_item(GRADE)
+    llm.add_item(JudgeVerdict(verdict="supported", issues=[]))
+    first = client.post(
+        "/api/grade",
+        json={
+            "question_id": qid,
+            "answer": "All edge weights must be non-negative.",
+            "submission_id": "finalize-1",
+        },
+    )
+    assert first.status_code == 500
+    assert "/home/zeyad" not in first.text
+    # The accepted transaction itself committed once; a retry must not double-count.
+    after_first = _db_counts(service)
+    assert after_first["answers"] == before["answers"] + 1
+    assert after_first["plan_versions"] == before["plan_versions"] + 1
+    calls_after_first = len(llm._calls)
+    retry = client.post(
+        "/api/grade",
+        json={
+            "question_id": qid,
+            "answer": "All edge weights must be non-negative.",
+            "submission_id": "finalize-1",
+        },
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["saved"] is True
+    assert retry.json()["duplicate"] is True
+    assert len(llm._calls) == calls_after_first
+    assert _db_counts(service) == after_first
+
+
+def test_health_reports_safe_build_identifier(tmp_path):
+    client = _client(tmp_path, BUILD_COMMIT="abc123def456")
+    for path in ("/health", "/healthz"):
+        res = client.get(path)
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "ok"
+        assert body["build"] == "abc123def456"
+        assert "GROQ" not in json.dumps(body)
+        assert str(tmp_path) not in json.dumps(body)
+
+    dirty = _client(tmp_path / "dirty", BUILD_COMMIT="sha 123/<script>/home")
+    assert dirty.get("/health").json()["build"] == "sha123scripthome"
+
+
+def test_state_exposes_latest_quiz_for_reload_restore(tmp_path):
+    llm = FakeLLMProvider()
+    client = _client(tmp_path, llm)
+    qid = _quiz_question_id(client, llm)
+    state = client.get("/api/state").json()
+    assert state["quiz_id"] is not None
+    assert state["quiz_requested_count"] == 2
+    ids = [q["id"] for q in state["questions"]]
+    assert len(ids) == 2 and len(set(ids)) == 2
+    assert qid in ids

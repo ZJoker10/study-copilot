@@ -1,5 +1,6 @@
 """Study Copilot FastAPI application."""
 
+import re
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -177,10 +178,21 @@ async def attach_workspace_cookie(request: Request, call_next):
     return response
 
 
+def _public_build_id(raw: str) -> str:
+    """Return a non-sensitive build identifier, never arbitrary environment text."""
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "", str(raw or ""))[:64]
+    return cleaned or "unknown"
+
+
 @app.get("/health")
 @app.get("/healthz")
-def health() -> dict[str, str]:
-    return {"status": "ok", "version": settings.APP_VERSION}
+def health(request: Request) -> dict[str, str]:
+    current_settings = _current_settings(request)
+    return {
+        "status": "ok",
+        "version": current_settings.APP_VERSION,
+        "build": _public_build_id(current_settings.BUILD_COMMIT),
+    }
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -239,8 +251,19 @@ async def api_grade(request: Request, svc: Service = Depends(get_service)) -> di
     answer = str(body.get("answer", "")).strip()
     if not answer or len(answer) > settings.MAX_ANSWER_CHARS:
         raise AppError(400, "BAD_ANSWER", "Answer is required and must be under 2000 characters.")
+    raw_key = body.get("submission_id") or request.headers.get("idempotency-key")
+    submission_id = None
+    if raw_key is not None:
+        submission_id = str(raw_key).strip()
+        if not submission_id or len(submission_id) > 128:
+            raise AppError(
+                400, "BAD_REQUEST", "submission_id must be between 1 and 128 characters."
+            )
     svc.check_run_rate(ws_id, get_client_ip(request))
-    return svc.grade(ws_id, question_id, answer, async_mode=wants_async(request))
+    return svc.grade(
+        ws_id, question_id, answer,
+        async_mode=wants_async(request), idempotency_key=submission_id,
+    )
 
 
 @app.post("/api/plan")

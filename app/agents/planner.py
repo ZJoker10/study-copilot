@@ -60,12 +60,23 @@ def _daily_minutes(topics: list[dict[str, Any]]) -> dict[int, int]:
 
 
 def build_schedule(
-    db: Database, course_id: int, exam_date: str | None, today: date | None = None
+    db: Database,
+    course_id: int,
+    exam_date: str | None,
+    today: date | None = None,
+    *,
+    conn: Any = None,
 ) -> dict[str, Any]:
-    """Build a deterministic day-by-day study schedule."""
+    """Build a deterministic day-by-day study schedule.
+
+    Pass an existing ``conn`` to read uncommitted mastery rows inside the
+    caller's transaction (used to commit a grade and its replan atomically).
+    """
     today = today or date.today()
     days = _days_until(exam_date, today)
-    conn = db.connect()
+    owns_conn = conn is None
+    if owns_conn:
+        conn = db.connect()
     try:
         rows = conn.execute(
             "SELECT t.id, t.name, t.position, "
@@ -78,7 +89,8 @@ def build_schedule(
             (course_id,),
         ).fetchall()
     finally:
-        conn.close()
+        if owns_conn:
+            conn.close()
     topics = [dict(r) for r in rows]
     per_day_minutes = _daily_minutes(topics)
     # Weakest topics first (lowest mastery), then by position
@@ -158,9 +170,20 @@ def replan(
     trigger: str,
     exam_date: str | None = None,
     quiz_id: int | None = None,
+    *,
+    conn: Any = None,
 ) -> dict[str, Any]:
-    """Transactionally create a new plan version and record the why-changed entry."""
-    conn = db.connect()
+    """Create a new plan version and record the why-changed entry.
+
+    When ``conn`` is supplied the caller owns the surrounding transaction: the
+    schedule is built and both rows are inserted on that same connection, with
+    no nested BEGIN/COMMIT/CLOSE. Otherwise this function opens its own
+    ``BEGIN IMMEDIATE`` transaction and commits atomically.
+    """
+    owns_conn = conn is None
+    if owns_conn:
+        conn = db.connect()
+        conn.execute("BEGIN IMMEDIATE")
     try:
         course = conn.execute("SELECT exam_date FROM courses WHERE id = ?", (course_id,)).fetchone()
         effective_exam = exam_date or (course["exam_date"] if course else None)
@@ -178,11 +201,10 @@ def replan(
             if prev
             else None
         )
-        current = build_schedule(db, course_id, effective_exam)
+        current = build_schedule(db, course_id, effective_exam, conn=conn)
         diff = plan_diff(previous_plan, current, trigger)
         version = (int(prev["version"]) + 1) if prev and prev["version"].isdigit() else 1
         now = db.utcnow()
-        conn.execute("BEGIN IMMEDIATE")
         cur = conn.execute(
             "INSERT INTO plan_versions (course_id, version, exam_date, schedule_json, summary, trigger, created_at) "
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -211,7 +233,8 @@ def replan(
                 now,
             ),
         )
-        conn.commit()
+        if owns_conn:
+            conn.commit()
         return {
             "version": version,
             "plan_version_id": new_version_id,
@@ -223,7 +246,9 @@ def replan(
             "reason_text": diff["reason_text"],
         }
     except Exception:
-        conn.rollback()
+        if owns_conn:
+            conn.rollback()
         raise
     finally:
-        conn.close()
+        if owns_conn:
+            conn.close()

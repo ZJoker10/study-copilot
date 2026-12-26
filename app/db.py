@@ -116,6 +116,8 @@ CREATE TABLE IF NOT EXISTS answers (
     missing_points_json TEXT,
     citations_json TEXT,
     verification_json TEXT,
+    submission_key TEXT,
+    result_json TEXT,
     created_at TEXT NOT NULL,
     FOREIGN KEY (question_id) REFERENCES questions(id) ON DELETE CASCADE,
     FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE
@@ -265,6 +267,15 @@ class Database:
             }
             if "verification_json" not in answer_cols:
                 conn.execute("ALTER TABLE answers ADD COLUMN verification_json TEXT")
+            if "submission_key" not in answer_cols:
+                conn.execute("ALTER TABLE answers ADD COLUMN submission_key TEXT")
+            if "result_json" not in answer_cols:
+                conn.execute("ALTER TABLE answers ADD COLUMN result_json TEXT")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS answers_submission_key_idx "
+                "ON answers(question_id, submission_key) "
+                "WHERE submission_key IS NOT NULL"
+            )
             try:
                 conn.execute(
                     "CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts "

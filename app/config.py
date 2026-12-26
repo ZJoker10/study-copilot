@@ -122,8 +122,15 @@ class Settings:
         default_factory=lambda: env_float("DEMO_DAYS_UNTIL_EXAM", 10.0)
     )
 
-    # Version
+    # Version / safe build identifier (Render sets RENDER_GIT_COMMIT)
     APP_VERSION: str = "1.0.0"
+    BUILD_COMMIT: str = field(
+        default_factory=lambda: (
+            env_str("RENDER_GIT_COMMIT", "")
+            or env_str("GIT_COMMIT", "")
+            or env_str("BUILD_COMMIT", "")
+        ).strip()
+    )
 
     def __post_init__(self) -> None:
         self.DATA_DIR = Path(self.DATA_DIR)
