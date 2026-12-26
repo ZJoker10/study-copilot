@@ -1,11 +1,11 @@
 # Study Copilot — Overnight Final Audit (2026-12-26)
 
-**Repository:** `/home/zeyad/study-copilot` · <https://github.com/ZJoker10/study-copilot> (MIT)  
-**Live app:** <https://study-copilot-xd5s.onrender.com/>  
-**Event:** Zyrelyx Global AI Hackathon — <https://zyrelyx-global-ai-hackathon.devpost.com/rules>  
-**Deadline:** 2026-12-31 20:45 IST / 15:15 UTC / 10:15 EST  
-**Audited code state:** `competition/zyrelyx` at code commit `381c800fd2370552d4507a07accc615645ff89fa`, plus the documentation commit containing this report.  
-**Release state:** code commit `381c800` pushed fast-forward to `origin/competition/zyrelyx` and `origin/main`; the first documentation commit `a4659e4` was pushed on top. Live Render deployment of code build `381c800` was **verified separately** at 2026-12-26 00:22:11 UTC via `/health` reporting `build: 381c800fd2370552d4507a07accc615645ff89fa` (read-only checks only; no live LLM E2E on `381c800`).
+**Repository:** `/home/zeyad/study-copilot` · <https://github.com/ZJoker10/study-copilot> (MIT)
+**Live app:** <https://study-copilot-xd5s.onrender.com/>
+**Event:** Zyrelyx Global AI Hackathon — <https://zyrelyx-global-ai-hackathon.devpost.com/rules>
+**Deadline:** 2026-12-31 20:45 IST / 15:15 UTC / 10:15 EST
+**Audited code state:** `competition/zyrelyx` at code commit `381c800fd2370552d4507a07accc615645ff89fa`, plus the documentation commits containing this report.
+**Release state:** code commit `381c800` pushed fast-forward to `origin/competition/zyrelyx` and `origin/main`; documentation commits were pushed on top. Live Render deployment of code build `381c800` was **verified separately** at 2026-12-26 00:22:11 UTC via `/health` reporting `build: 381c800fd2370552d4507a07accc615645ff89fa` (read-only checks only; no live LLM E2E on `381c800`).
 
 This report supersedes `docs/FINAL_SUBMISSION_AUDIT.md` where they differ. It separates local evidence, Fake-provider evidence, live observations, unresolved entrant actions, and unverified live-LLM behavior. No live model, deployment, upload, or organizer contact was fabricated.
 
