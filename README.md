@@ -4,6 +4,8 @@
 
 A ForgeHacks December 2026 submission. Study Copilot turns lecture PDFs into cited answers, checked practice quizzes and grading, an adaptive study plan, and a printable study guide. Generated educational content must pass evidence checks before it is presented or saved.
 
+**Live deployment:** https://study-copilot-xd5s.onrender.com/ (Render free tier; live Groq calls can hit `QUOTA_EXCEEDED` — see [docs/FORGEHACKS_DEPLOYMENT.md](docs/FORGEHACKS_DEPLOYMENT.md)). **Demo recording:** [docs/FORGEHACKS_DEMO_SCRIPT.md](docs/FORGEHACKS_DEMO_SCRIPT.md) describes the repeatable deterministic local demo and its disclosure.
+
 - **Source-grounded answers with citations and quote highlighting.** Ask questions against your PDFs, then open numbered citations to the exact source page with the supporting sentence highlighted.
 - **Evidence-verified quizzes and grading.** Questions carry rubrics and citations; grades show the score, a **GRADE VERIFIED** stamp, what was missed, and where to read. Rejected grades are not saved.
 - **Adaptive study plans based on verified learning results.** Verified quiz results update topic mastery and create a new plan version with signed minute changes and plain-English reasons.
@@ -238,7 +240,9 @@ All screenshots below are real renders captured from the running app with the de
 | [docs/FORGEHACKS_SUBMISSION.md](docs/FORGEHACKS_SUBMISSION.md) | Submission preparation checklist and requirements |
 | [docs/FORGEHACKS_FINAL_CHECKLIST.md](docs/FORGEHACKS_FINAL_CHECKLIST.md) | Final verification before submission |
 | [docs/FORGEHACKS_TEST_REPORT.md](docs/FORGEHACKS_TEST_REPORT.md) | Test execution and results summary |
-| [docs/FORGEHACKS_DEMO_SCRIPT.md](docs/FORGEHACKS_DEMO_SCRIPT.md) | Demo video script and storyboard |
+| [docs/FORGEHACKS_DEMO_SCRIPT.md](docs/FORGEHACKS_DEMO_SCRIPT.md) | Demo video script, storyboard, recording checklist, and recommended title/description |
+| [docs/FORGEHACKS_ELIGIBILITY_DISCLOSURE.md](docs/FORGEHACKS_ELIGIBILITY_DISCLOSURE.md) | Draft Devpost Discussions eligibility disclosure/question (not posted) |
+| [docs/FORGEHACKS_DEPLOYMENT.md](docs/FORGEHACKS_DEPLOYMENT.md) | `render.yaml` audit, hosted auto-deploy verification, live smoke results, and manual deployment notes |
 | [docs/FORGEHACKS_SECURITY_AUDIT.md](docs/FORGEHACKS_SECURITY_AUDIT.md) | Security and hardening audit, fixes applied, and honest limitations |
 | [docs/FORGEHACKS_READINESS_REPORT.md](docs/FORGEHACKS_READINESS_REPORT.md) | Final readiness status and remaining actions |
 | [docs/archive/README.md](docs/archive/README.md) | Historical Zyrelyx-era records (not active ForgeHacks material) |

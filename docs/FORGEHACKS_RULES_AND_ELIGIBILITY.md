@@ -108,7 +108,7 @@
 | **Demo video (≤3 min)** | ❌ Manual action pending | Not recorded; must be recorded/uploaded by the user before deadline. Updated script, recording checklist, and recommended title/description are in `docs/FORGEHACKS_DEMO_SCRIPT.md`. |
 | **README / ARCHITECTURE / EVALUATION updates** | ✅ Done | Updated for ForgeHacks/EMBER identity and current counts (101 tests, 36/36 evaluation). |
 | **Screenshots no Zyrelyx branding** | ✅ Done | Active ForgeHacks-facing material has no Zyrelyx branding; old docs/evidence archived under `docs/archive/` and `docs/evidence/archive/`. |
-| **Render / live deployment verification** | ⚠️ See deployment doc | Existing hosted service observed at the pre-ForgeHacks build; `render.yaml` and env requirements audited in [FORGEHACKS_DEPLOYMENT.md](FORGEHACKS_DEPLOYMENT.md). No manual Render configuration or new deployment was performed. |
+| **Render / live deployment verification** | ✅ Verified via auto-deploy | Existing service auto-deployed the pushed release (`build 69b8990`); health, updated HTML/CSS/favicon, and a live Groq smoke (ask/quiz/probe/grade) were verified. Free-tier `QUOTA_EXCEEDED` on the second grade is documented in [FORGEHACKS_DEPLOYMENT.md](FORGEHACKS_DEPLOYMENT.md). No manual Render settings were changed. |
 
 ---
 *Accessed via `webfetch` from `https://www.forgehacks.dev/`, `https://forgehacks-december-2026.devpost.com/`, and `https://forgehacks-december-2026.devpost.com/rules` on 2026-12-26.*

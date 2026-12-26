@@ -6,8 +6,9 @@
 
 ## Provider Status (2026-12-26)
 
-- **Live Groq check:** A single local smoke attempt with `LLM_PROVIDER=groq` (using the local environment, no secret values printed) returned a run that failed immediately with `LLM_UNAVAILABLE`. Live Groq could not be verified as available/reliable from this environment. Do not present the recording as a live-model result.
-- **Deterministic demo (recommended for recording):**
+- **Local live Groq check:** A single local smoke attempt with `LLM_PROVIDER=groq` (using the local environment, no secret values printed) returned a run that failed immediately with `LLM_UNAVAILABLE`. Live Groq is not working from the local environment.
+- **Hosted live Groq check:** The existing Render service auto-deployed the pushed release (`build 69b8990`) and a live smoke against it succeeded for a grounded ask (~2.1s, `openai/gpt-oss-20b`, `cached=false`), 2-question quiz generation (~7.4s), the fact-checker rejection probe (~11.1s, `unsupported`), and one verified 5/5 grade (~4.9s). The next grading request failed with `QUOTA_EXCEEDED` after retries (~30s). Hosted live Groq is real but free-tier quota is a genuine mid-demo risk; see [FORGEHACKS_DEPLOYMENT.md](FORGEHACKS_DEPLOYMENT.md).
+- **Deterministic demo (recommended for a reliable one-take recording):**
   ```bash
   LLM_PROVIDER=fake DATA_DIR=/tmp/opencode/forgehacks-demo-data \
     env -u PYTHONPATH .venv/bin/python scripts/dev_demo_server.py
@@ -15,7 +16,7 @@
   Open `http://127.0.0.1:8123` (or set `PORT`). This is a **development-only helper** (`scripts/dev_demo_server.py`): it runs the real FastAPI app and UI and replaces only the LLM provider with a deterministic `DemoLLM` that returns grounded responses built from the demo lecture quotes (including a deliberate rejection for the fact-checker probe and for a wrong Dijkstra quiz answer). No API key, no network, no quota variance.
 
   Note: starting the normal app with `LLM_PROVIDER=fake` and no queue yields an empty fake provider and is **not** suitable for a live demo; use this script or a real provider.
-- **If the user wants a live-provider recording:** run `uvicorn app.main:app --host 127.0.0.1 --port 8000` with a working `GROQ_API_KEY` and `LLM_PROVIDER=groq`, first testing a short ask/quiz/grade/probe sequence for reliability and quota. Live free-tier calls can be slower and can return `QUOTA_EXCEEDED`. If any live call fails during recording, fall back to the deterministic demo and disclose it; never edit or fake a result.
+- **If the user wants a live-provider recording:** use the deployed service `https://study-copilot-xd5s.onrender.com/` or a local instance with a working `GROQ_API_KEY` (`LLM_PROVIDER=groq`). First rehearse a full ask/quiz/grade ×2/probe sequence and confirm quota is available. Live free-tier calls can be slower and can return `QUOTA_EXCEEDED` (observed on the second hosted grade during the smoke check), and live quiz questions will differ from the deterministic ones named in scenes 4 and 7 — answer whatever grounded questions appear (one correctly, one deliberately wrong) and do not claim exact wording that is not on screen. If any live call fails during recording, switch to the deterministic demo and disclose it; never edit or fake a result. **Preferred if reliable, but the deterministic server is the safer one-take path for this deadline.**
 - **Mandatory disclosure when using the deterministic demo:** state in the narration and put a visible caption/lower-third on screen: **"Demo uses deterministic demo responses — not a live LLM."** Repeat this in the video description. The deterministic 36/36 evaluation is synthetic guardrail verification, not live-model accuracy.
 
 ## Pre-Recording Checklist
@@ -51,10 +52,11 @@
 
 ### Scene 4 — Quiz Generation + Grading One Right, One Wrong (0:55–1:30, 35s)
 
-- **Action:** In Study tools, set quiz count to 2 and click **Generate quiz**. Answer question 1 (merge sort) with: "Merge sort runs in Theta(n log n) time in the best, average, and worst cases, because its recurrence T(n) = 2T(n/2) + Theta(n) is solved by the Master Theorem." Submit. Then click next and answer the Dijkstra question **wrong**: "Dijkstra's algorithm works with any edge weights, including negative ones." Submit. Finish the quiz to show the summary.
+- **Action (deterministic demo script):** In Study tools, set quiz count to 2 and click **Generate quiz**. Answer question 1 (merge sort) with: "Merge sort runs in Theta(n log n) time in the best, average, and worst cases, because its recurrence T(n) = 2T(n/2) + Theta(n) is solved by the Master Theorem." Submit. Then click next and answer the Dijkstra question **wrong**: "Dijkstra's algorithm works with any edge weights, including negative ones." Submit. Finish the quiz to show the summary.
+- **Action (live-provider variant):** the live quiz questions can be on different topics (in the hosted smoke check they covered AVL trees and BFS). Answer the first grounded question correctly and deliberately answer the second wrong; keep the narration about *verified vs rejected* generic rather than naming the deterministic topics.
 - **On screen:**
   - Q1: warm-green **GRADE VERIFIED** stamp, score, rubric feedback, and plan update.
-  - Q2: coral/red **GRADE NOT VERIFIED** stamp with the explanation that the answer contradicts the notes (Dijkstra requires non-negative weights; Bellman-Ford handles negative weights). The rejected grade is **not saved** and does not change mastery or the plan.
+  - Q2: coral/red **GRADE NOT VERIFIED** stamp with the explanation that the answer contradicts the notes (in the deterministic demo: Dijkstra requires non-negative weights; Bellman-Ford handles negative weights). The rejected grade is **not saved** and does not change mastery or the plan.
   - Quiz summary counts only verified grades (`1 OF 2 GRADES VERIFIED`) with per-question review badges and a truthful note that unverified/skipped questions are left out.
 - **Narration (about 35s):** "Now I'll generate a two-question quiz. The first answer is graded against the rubric, verified, and saved; mastery and the study plan update. For the second question I'll deliberately answer wrong: the grade is stamped GRADE NOT VERIFIED, rejected, and never saved, so it cannot change mastery or the plan. The summary counts only the one verified grade; unverified questions are left out of the verified total."
 
